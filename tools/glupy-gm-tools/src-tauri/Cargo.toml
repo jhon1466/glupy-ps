@@ -1,0 +1,20 @@
+[package]
+name = "glupy-gm-tools"
+version = "0.1.0"
+description = "GlupyPS GM desktop control panel for BrownDust II"
+authors = ["GlupyPS"]
+edition = "2021"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking"] }
+url = "2"
+rfd = "0.15"

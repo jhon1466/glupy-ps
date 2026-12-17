@@ -1,0 +1,103 @@
+# Sistema, editores e IDE
+.vs/
+.idea/
+.vscode/
+.claude/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.rsuser
+*.userprefs
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+*.lnk
+*.tmp
+*.bak
+*.swp
+*.swo
+*~
+.DS_Store
+
+# .NET / NuGet / compilación
+[Bb]in/
+[Oo]bj/
+AspNetCoreGeneratedDocument/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Ww][Ii][Nn]32/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+bld/
+[Ll]og/
+[Ll]ogs/
+*.log
+*.pdb
+*.nupkg
+*.snupkg
+*.binlog
+*.cache
+project.lock.json
+project.fragment.lock.json
+artifacts/
+publish/
+
+# Node / Astro / Tauri
+node_modules/
+tools/glupy-gm-tools/dist/
+tools/glupy-gm-tools/.astro/
+tools/glupy-gm-tools/src-tauri/target/
+tools/glupy-gm-tools/src-tauri/gen/
+
+# Documentación interna
+docs/
+*.doc
+*.docx
+*.pdf
+*.xls
+*.xlsx
+*.ppt
+*.pptx
+*.odt
+*.ods
+*.odp
+
+# Paquetes y binarios pesados
+releases/
+*.zip
+*.7z
+*.rar
+*.tar.gz
+
+# Datos locales del servidor.
+server/*
+!server/appsettings*.json
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Certificados, claves y secretos
+*.pfx
+*.key
+*.crt
+*.pem
+myCA.*
+.env
+.env.*
+*.secret
+secrets.json
+
+# Datos temporales de trabajo
+work/
+out/
+extracted/
+__pycache__/
+*.pyc
+
+# GM Tools: configuración local
+glupyps_gm_settings.json
