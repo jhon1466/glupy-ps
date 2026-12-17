@@ -647,6 +647,64 @@ fn copy_dir_contents(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+pub(crate) fn ensure_design_dbs(server_dir: &Path, state: &ServerState) -> Result<(), String> {
+    let dbs_dir = server_dir.join("design_dbs");
+    if dbs_dir.join("common_v1.db").is_file() {
+        return Ok(());
+    }
+
+    if let Some(legacy) = super::detect_legacy_server_dir() {
+        let legacy_dbs = legacy.join("design_dbs");
+        if legacy_dbs.join("common_v1.db").is_file() {
+            state.push_log(format!(
+                "[gm-tools] Copiando design_dbs desde {} …",
+                legacy_dbs.display()
+            ));
+            copy_dir_contents(&legacy_dbs, &dbs_dir)
+                .map_err(|e| format!("No se pudo copiar design_dbs: {e}"))?;
+            if dbs_dir.join("common_v1.db").is_file() {
+                return Ok(());
+            }
+        }
+    }
+
+    let settings = load_settings();
+    let repo = effective_repo_url(&settings);
+    let slug = github_slug(&repo).unwrap_or_else(|| "jhon1466/glupy-ps".to_string());
+    let url = format!("https://github.com/{slug}/releases/latest/download/design_dbs.zip");
+
+    let msg = "Descargando datos del juego (design_dbs.zip, ~58 MB)…";
+    state.push_log(format!("[gm-tools] {msg}"));
+    state.set_build_status(msg);
+
+    let tmp_zip = local_base_dir().join("tools").join("design_dbs.zip");
+    download_file(&url, &tmp_zip, &state.logs)?;
+
+    fs::create_dir_all(&dbs_dir)
+        .map_err(|e| format!("No se pudo crear {}: {e}", dbs_dir.display()))?;
+    let mut cmd = hidden_command("powershell.exe");
+    cmd.args([
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        &format!(
+            "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+            ps_escape(&tmp_zip),
+            ps_escape(&dbs_dir)
+        ),
+    ]);
+    run_logged(cmd, &state.logs)?;
+    let _ = fs::remove_file(&tmp_zip);
+    state.set_build_status("");
+
+    if !dbs_dir.join("common_v1.db").is_file() {
+        return Err("design_dbs.zip se extrajo pero falta common_v1.db.".to_string());
+    }
+    state.push_log("[gm-tools] design_dbs instalado correctamente (88 tablas).".to_string());
+    Ok(())
+}
+
 fn seed_server_data(source: &Path, destination: &Path, state: &ServerState) {
     if destination.join("appsettings.json").is_file() {
         return;
@@ -721,6 +779,7 @@ fn install_publish(
         fs::write(destination.join("appsettings.json"), bytes)
             .map_err(|e| format!("No se pudo conservar appsettings.json: {e}"))?;
     }
+    ensure_design_dbs(destination, state)?;
     fs::write(destination.join(COMMIT_MARKER), commit)
         .map_err(|e| format!("No se pudo guardar el commit instalado: {e}"))?;
     Ok(())

@@ -617,6 +617,7 @@ fn start_server_process(server: &ServerState) -> Result<String, String> {
     let server_dir = resolve_server_dir()
         .ok_or("El servidor no está instalado en AppData. Pulsa 'Compilar servidor' o 'Jugar' para instalarlo.")?;
     let _ = ensure_site_pfx(&server_dir);
+    server_update::ensure_design_dbs(&server_dir, server)?;
     let (program, args) = resolve_server_binary(&server_dir)
         .ok_or("No se encontró GlupyPS.Server.exe ni GlupyPS.Server.dll en la carpeta del servidor.")?;
 
@@ -789,11 +790,16 @@ fn get_local_status(server: State<'_, ServerState>) -> Value {
 }
 
 #[tauri::command]
-fn start_custom_server(server: State<'_, ServerState>) -> Result<String, String> {
-    if server.busy.load(Ordering::SeqCst) {
-        return Err("Hay una compilación en curso. Espera a que termine.".to_string());
-    }
-    start_server_force(server.inner())
+async fn start_custom_server(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let server = app.state::<ServerState>();
+        if server.busy.load(Ordering::SeqCst) {
+            return Err("Hay una compilación en curso. Espera a que termine.".to_string());
+        }
+        start_server_force(server.inner())
+    })
+    .await
+    .map_err(|e| format!("Error iniciando el servidor: {e}"))?
 }
 
 #[tauri::command]
