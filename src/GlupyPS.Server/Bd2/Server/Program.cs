@@ -42,6 +42,27 @@ public class Program
 		//IL_0246: Expected Obj, but got Unknown
 		WebApplicationBuilder webApplicationBuilder = WebApplication.CreateBuilder(args);
 		string pfxPath = Path.Combine(webApplicationBuilder.Environment.ContentRootPath, "site.pfx");
+		if (!File.Exists(pfxPath))
+		{
+			try
+			{
+				using var rsa = System.Security.Cryptography.RSA.Create(2048);
+				var req = new CertificateRequest("CN=GlupyPS Local CA", rsa, System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+				req.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+				var san = new SubjectAlternativeNameBuilder();
+				foreach (var d in new[] { "*.bd2.pmang.cloud", "mt.bd2.pmang.cloud", "api-cf.bd2.pmang.cloud", "loki.bd2.pmang.cloud", "chat.bd2.pmang.cloud", "redeem.bd2.pmang.cloud", "*.neonapi.com", "acf.neonapi.com", "global.neonapi.com", "*.neowizplay.com", "global.neowizplay.com", "localhost" })
+					san.AddDnsName(d);
+				san.AddIpAddress(IPAddress.Loopback);
+				req.CertificateExtensions.Add(san.Build());
+				using var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(10));
+				File.WriteAllBytes(pfxPath, cert.Export(X509ContentType.Pfx, "bd2"));
+				Console.WriteLine("[GlupyPS] Certificado site.pfx generado automáticamente en " + pfxPath);
+			}
+			catch (Exception ex)
+			{
+				Console.WriteLine("[GlupyPS] No se pudo generar site.pfx automáticamente: " + ex.Message);
+			}
+		}
 		if (File.Exists(pfxPath))
 		{
 			webApplicationBuilder.WebHost.ConfigureKestrel((KestrelServerOptions serverOptions) =>

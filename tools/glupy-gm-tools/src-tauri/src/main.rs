@@ -29,6 +29,16 @@ const GM_TOKEN_TARGET: &str = "GlupyPS.GMTools.AdminToken";
 const MAX_LOG_LINES: usize = 600;
 const HOSTS_MARKER_START: &str = "# BEGIN GLUPYPS";
 const HOSTS_MARKER_END: &str = "# END GLUPYPS";
+const EMBEDDED_SITE_PFX: &[u8] = include_bytes!("../site.pfx");
+
+fn ensure_site_pfx(server_dir: &Path) -> PathBuf {
+    let pfx = server_dir.join("site.pfx");
+    if !pfx.is_file() {
+        let _ = fs::create_dir_all(server_dir);
+        let _ = fs::write(&pfx, EMBEDDED_SITE_PFX);
+    }
+    pfx
+}
 
 const BD2_DOMAINS: &[&str] = &[
     "mt.bd2.pmang.cloud",
@@ -606,6 +616,7 @@ async fn gm_request(
 fn start_server_process(server: &ServerState) -> Result<String, String> {
     let server_dir = resolve_server_dir()
         .ok_or("El servidor no está instalado en AppData. Pulsa 'Compilar servidor' o 'Jugar' para instalarlo.")?;
+    let _ = ensure_site_pfx(&server_dir);
     let (program, args) = resolve_server_binary(&server_dir)
         .ok_or("No se encontró GlupyPS.Server.exe ni GlupyPS.Server.dll en la carpeta del servidor.")?;
 
@@ -883,20 +894,20 @@ fn activate_glupyps(server_ip: Option<String>, server: State<'_, ServerState>) -
 
     #[cfg(windows)]
     {
-        if let Some(srv_dir) = resolve_server_dir() {
-            let pfx = srv_dir.join("site.pfx");
-            if pfx.exists() {
-                let out = hidden_cmd("certutil")
-                    .args(["-f", "-p", "bd2", "-importpfx", "Root", &pfx.display().to_string()])
-                    .output()
-                    .map_err(|e| format!("Error ejecutando certutil: {}", e))?;
-                if !out.status.success() {
-                    let stderr = String::from_utf8_lossy(&out.stderr);
-                    let stdout = String::from_utf8_lossy(&out.stdout);
-                    return Err(format!("No se pudo instalar site.pfx: {} {}", stdout.trim(), stderr.trim()));
-                }
-                server.push_log("[Activador] Certificado site.pfx instalado en Entidades de certificación raíz.".to_string());
+        let srv_dir = resolve_server_dir()
+            .unwrap_or_else(server_update::managed_server_dir);
+        let pfx = ensure_site_pfx(&srv_dir);
+        if pfx.exists() {
+            let out = hidden_cmd("certutil")
+                .args(["-f", "-p", "bd2", "-importpfx", "Root", &pfx.display().to_string()])
+                .output()
+                .map_err(|e| format!("Error ejecutando certutil: {}", e))?;
+            if !out.status.success() {
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                let stdout = String::from_utf8_lossy(&out.stdout);
+                return Err(format!("No se pudo instalar site.pfx: {} {}", stdout.trim(), stderr.trim()));
             }
+            server.push_log("[Activador] Certificado site.pfx instalado en Entidades de certificación raíz.".to_string());
         }
         let _ = hidden_cmd("ipconfig").arg("/flushdns").output();
     }
