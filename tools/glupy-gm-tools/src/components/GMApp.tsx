@@ -9,7 +9,7 @@ import { lang, languages, setLang, tr, type Language } from '../i18n';
 import { resolveIconUrl } from '../icons';
 import {
   activateGlupyps, clearServerLogs, clearToken, deactivateGlupyps, getLocalStatus,
-  getServerLogs, gmRequest, isTauriEnv, loadToken, saveToken,
+  getServerLogs, gmRequest, isTauriEnv, loadToken, openLogsDir, saveToken,
   startCustomServer, stopCustomServer, type LocalStatus,
   getGameSettings, pickGameExe, launchGame, type GameSettings,
   checkServerUpdate, buildServer, type UpdateInfo,
@@ -331,7 +331,7 @@ export default function GMApp() {
     } catch {}
   }
 
-  async function refreshAll(tok = token()) {
+  async function refreshAll(tok = token(), silent = false) {
     if (!tok) return;
     try {
       const [st, pl] = await Promise.all([
@@ -351,7 +351,9 @@ export default function GMApp() {
       if (keep) await selectPlayer(keep.ownerIndex, tok);
     } catch (e) {
       setConnected(false);
-      notify(errText(e) || tr('No se pudo conectar con GlupyPS.Server'), true);
+      if (!silent) {
+        notify(errText(e) || tr('No se pudo conectar con GlupyPS.Server'), true);
+      }
     }
   }
 
@@ -796,7 +798,9 @@ export default function GMApp() {
     const saved = await loadToken();
     if (saved) {
       setToken(saved);
-      await refreshAll(saved);
+      if (!isTauriEnv() || localStatus()?.port5000 || localStatus()?.serverRunning) {
+        await refreshAll(saved, true);
+      }
     }
   });
 
@@ -885,7 +889,7 @@ export default function GMApp() {
         </div>
         <div class="mt-3 flex items-center justify-between px-2 text-[10px] text-ice-500">
           <span>{tr('Cliente BD2')}</span>
-          <span class="font-mono">{stats()?.clientVersion || '2.34.13'}</span>
+          <span class="font-mono">{stats()?.clientVersion || '2.40.16'}</span>
         </div>
       </aside>
 
@@ -1148,7 +1152,12 @@ export default function GMApp() {
               </section>
 
               <section class="surface-card p-5">
-                <CardHead icon={Terminal} tone="mint" title={tr('Consola del servidor')} caption={tr('{n} líneas', { n: serverLogs().length })}>
+                <CardHead icon={Terminal} tone="mint" title={tr('Consola del servidor')} caption={tr('{n} líneas · logs/server.log', { n: serverLogs().length })}>
+                  <Show when={isTauriEnv()}>
+                    <button class="quiet-button" onClick={async () => {
+                      try { await openLogsDir(); } catch (e) { notify(errText(e), true); }
+                    }}><FolderOpen size={13} /> {tr('Abrir logs')}</button>
+                  </Show>
                   <button class="quiet-button" onClick={async () => { await clearServerLogs(); setServerLogs([]); }}>{tr('Limpiar')}</button>
                 </CardHead>
                 <pre ref={logBoxRef} class="command-output">
@@ -1166,7 +1175,7 @@ export default function GMApp() {
                 <StatCard icon={Users} label={tr('Jugadores')} value={fmt(stats()?.playerCount)} hint={tr('Hoy: {n}', { n: stats()?.todayPlayers ?? 0 })} tone="gold" />
                 <StatCard icon={Swords} label={tr('Personajes / Trajes')} value={`${fmt(stats()?.charCount)} / ${fmt(stats()?.costumeCount)}`} hint="CharInfo · CostumeInfo" tone="rust" />
                 <StatCard icon={Package} label={tr('Equipo / Objetos')} value={`${fmt(stats()?.equipCount)} / ${fmt(stats()?.itemCount)}`} hint={tr('Correos: {n}', { n: stats()?.mailCount ?? 0 })} tone="steel" />
-                <StatCard icon={Activity} label="Uptime" value={formatUptime(stats()?.uptimeSeconds ?? 0)} hint={`v${stats()?.clientVersion ?? '2.34.13'}`} tone="mint" />
+                <StatCard icon={Activity} label="Uptime" value={formatUptime(stats()?.uptimeSeconds ?? 0)} hint={`v${stats()?.clientVersion ?? '2.40.16'}`} tone="mint" />
               </div>
               <div class="grid grid-cols-[1.4fr_1fr] gap-4">
                 <section class="surface-card p-5">

@@ -623,11 +623,35 @@ fn start_server_process(server: &ServerState) -> Result<String, String> {
 
     server.push_log(format!("[GlupyPS] Iniciando servidor desde {} (PID {})...", server_dir.display(), child.id()));
 
+    let log_dir = server_dir.join("logs");
+    let _ = fs::create_dir_all(&log_dir);
+    let log_file_path = log_dir.join("server.log");
+    let log_file = Arc::new(Mutex::new(
+        fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_file_path)
+            .ok(),
+    ));
+    if let Ok(mut fguard) = log_file.lock() {
+        if let Some(f) = fguard.as_mut() {
+            use std::io::Write;
+            let _ = writeln!(f, "\n=== GlupyPS.Server iniciado (PID {}) ===", child.id());
+        }
+    }
+
     if let Some(stdout) = child.stdout.take() {
         let logs = Arc::clone(&server.logs);
+        let lf = Arc::clone(&log_file);
         thread::spawn(move || {
+            use std::io::Write;
             let reader = BufReader::new(stdout);
             for line in reader.lines().map_while(Result::ok) {
+                if let Ok(mut fguard) = lf.lock() {
+                    if let Some(f) = fguard.as_mut() {
+                        let _ = writeln!(f, "{}", line);
+                    }
+                }
                 if let Ok(mut buf) = logs.lock() {
                     if buf.len() >= MAX_LOG_LINES { buf.pop_front(); }
                     buf.push_back(line);
@@ -638,12 +662,20 @@ fn start_server_process(server: &ServerState) -> Result<String, String> {
 
     if let Some(stderr) = child.stderr.take() {
         let logs = Arc::clone(&server.logs);
+        let lf = Arc::clone(&log_file);
         thread::spawn(move || {
+            use std::io::Write;
             let reader = BufReader::new(stderr);
             for line in reader.lines().map_while(Result::ok) {
+                let formatted = format!("[ERR] {}", line);
+                if let Ok(mut fguard) = lf.lock() {
+                    if let Some(f) = fguard.as_mut() {
+                        let _ = writeln!(f, "{}", formatted);
+                    }
+                }
                 if let Ok(mut buf) = logs.lock() {
                     if buf.len() >= MAX_LOG_LINES { buf.pop_front(); }
-                    buf.push_back(format!("[ERR] {}", line));
+                    buf.push_back(formatted);
                 }
             }
         });
@@ -778,6 +810,58 @@ fn clear_server_logs(server: State<'_, ServerState>) {
 }
 
 #[tauri::command]
+fn open_logs_dir() -> Result<String, String> {
+    let srv_dir = resolve_server_dir()
+        .unwrap_or_else(server_update::managed_server_dir);
+    let log_dir = srv_dir.join("logs");
+    fs::create_dir_all(&log_dir)
+        .map_err(|e| format!("No se pudo crear la carpeta de logs: {}", e))?;
+    #[cfg(windows)]
+    {
+        Command::new("explorer")
+            .arg(&log_dir)
+            .spawn()
+            .map_err(|e| format!("No se pudo abrir la carpeta de logs: {}", e))?;
+    }
+    Ok(log_dir.display().to_string())
+}
+
+fn write_hosts_file(hpath: &Path, content: &str) -> Result<(), String> {
+    if let Ok(meta) = fs::metadata(hpath) {
+        let mut perms = meta.permissions();
+        if perms.readonly() {
+            perms.set_readonly(false);
+            let _ = fs::set_permissions(hpath, perms);
+        }
+    }
+    #[cfg(windows)]
+    {
+        let _ = hidden_cmd("attrib")
+            .args(["-r", "-s", "-h", &hpath.display().to_string()])
+            .output();
+    }
+
+    if fs::write(hpath, content).is_ok() {
+        return Ok(());
+    }
+
+    // Fallback: open in-place without recreating the file (some AVs allow in-place write)
+    {
+        use std::io::Write;
+        if let Ok(mut f) = fs::OpenOptions::new().write(true).truncate(true).open(hpath) {
+            if f.write_all(content.as_bytes()).is_ok() && f.flush().is_ok() {
+                return Ok(());
+            }
+        }
+    }
+
+    Err(format!(
+        "No se pudo escribir en {}. Ejecuta GlupyPS GM Tools como Administrador y revisa si tu antivirus o Windows Defender bloquea el archivo hosts.",
+        hpath.display()
+    ))
+}
+
+#[tauri::command]
 fn activate_glupyps(server_ip: Option<String>, server: State<'_, ServerState>) -> Result<String, String> {
     let ip = server_ip.unwrap_or_else(|| "127.0.0.1".to_string()).trim().to_string();
     let target_ip = if ip.is_empty() { "127.0.0.1".to_string() } else { ip };
@@ -794,8 +878,7 @@ fn activate_glupyps(server_ip: Option<String>, server: State<'_, ServerState>) -
     cleaned.push_str(HOSTS_MARKER_END);
     cleaned.push_str("\r\n");
 
-    fs::write(&hpath, cleaned)
-        .map_err(|e| format!("No se pudo escribir en hosts (¿ejecutado como Administrador?): {}", e))?;
+    write_hosts_file(&hpath, &cleaned)?;
     server.push_log(format!("[Activador] hosts actualizado -> {} ({} dominios)", target_ip, BD2_DOMAINS.len()));
 
     #[cfg(windows)]
@@ -826,7 +909,7 @@ fn deactivate_glupyps(server: State<'_, ServerState>) -> Result<String, String> 
     let hpath = hosts_path();
     let existing = fs::read_to_string(&hpath).unwrap_or_default();
     let cleaned = strip_glupy_hosts(&existing);
-    fs::write(&hpath, cleaned).map_err(|e| format!("No se pudo restaurar hosts: {}", e))?;
+    write_hosts_file(&hpath, &cleaned)?;
     #[cfg(windows)]
     {
         let _ = hidden_cmd("ipconfig").arg("/flushdns").output();
@@ -860,6 +943,7 @@ fn main() {
             stop_custom_server,
             get_server_logs,
             clear_server_logs,
+            open_logs_dir,
             activate_glupyps,
             deactivate_glupyps,
             server_update::check_server_update,

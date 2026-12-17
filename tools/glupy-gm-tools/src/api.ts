@@ -129,6 +129,10 @@ export async function clearServerLogs(): Promise<void> {
   await invoke('clear_server_logs');
 }
 
+export async function openLogsDir(): Promise<string> {
+  return await invoke<string>('open_logs_dir');
+}
+
 export async function checkServerUpdate(): Promise<UpdateInfo> {
   return await invoke<UpdateInfo>('check_server_update');
 }
