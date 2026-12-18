@@ -75,8 +75,16 @@ public class GameGachaService : IGameGachaService
 				ApplySortId = -1
 			});
 		}
+		HashSet<int> shownGroups = list.Select((GachaDesignManager.GachaGroup x) => x.RowId).ToHashSet();
+		HashSet<int> stepUpGroups = new HashSet<int>();
 		foreach (GachaStepUpTable item3 in DesignDbHelper.LoadFromCommon<GachaStepUpTable>("GachaStepUpTable", GachaStepUpTable.Parser))
 		{
+			// Only announce step-up schedules for gacha groups that exist and are shown; the client
+			// looks each one up in GachaGroupTable and crashes on a missing id (e.g. group 1).
+			if (!shownGroups.Contains(item3.GroupId) || !stepUpGroups.Add(item3.GroupId))
+			{
+				continue;
+			}
 			response.StepUpScheduleInfo.Add(new GachaStepUpScheduleDBInfo
 			{
 				GroupId = item3.GroupId
