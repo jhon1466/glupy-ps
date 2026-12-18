@@ -107,7 +107,7 @@ public class ActionService : IActionService
 		}
 		if (flag)
 		{
-			ItemInfoDao itemInfoDao = _db.Queryable<ItemInfoDao>().First((Expression<Func<ItemInfoDao, bool>>)((ItemInfoDao x) => x.Id == itemId && x.Uid == long.Parse(uid)));
+			ItemInfoDao itemInfoDao = _db.Queryable<ItemInfoDao>().First((Expression<Func<ItemInfoDao, bool>>)((ItemInfoDao x) => x.Id == itemId && x.Type == type && x.Uid == long.Parse(uid)));
 			if (itemInfoDao == null)
 			{
 				itemInfoDao = new ItemInfoDao

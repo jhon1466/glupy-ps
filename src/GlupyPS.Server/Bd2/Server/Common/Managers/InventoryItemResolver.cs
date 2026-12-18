@@ -6,6 +6,8 @@ namespace Bd2.Server.Common.Managers;
 
 public static class InventoryItemResolver
 {
+	private static readonly System.Lazy<System.Collections.Generic.HashSet<int>> MyRoomItemIds = new System.Lazy<System.Collections.Generic.HashSet<int>>(() => System.Linq.Enumerable.ToHashSet(System.Linq.Enumerable.Select(Bd2.Server.Common.DB.DesignDbHelper.LoadRawFromCommon("MyRoomItemTable"), (r) => checked((int)r.Id))));
+
 	public static bool IsPlayerCostume(int id)
 	{
 		return Resolve(11, id).Category == InventoryItemCategory.PlayerCostume;
@@ -51,6 +53,13 @@ public static class InventoryItemResolver
 			{
 				return Invalid(type, id, "ID: " + id);
 			}
+		case 27:
+		{
+			// MyRoom furniture: lives in MyRoomItemTable, not ItemDesignTable, so the default
+			// name lookup rejected it and quest rewards of furniture were lost.
+			bool exists = MyRoomItemIds.Value.Contains(id);
+			return new InventoryItemResolution(exists, type, id, exists ? InventoryItemCategory.StackableItem : InventoryItemCategory.Unknown, ItemDesignManager.GetName(type, id, language), "MyRoomItemTable", exists, IsUnlockCredential: false);
+		}
 		case 25:
 			return new InventoryItemResolution(IsValid: true, type, id, InventoryItemCategory.LobbyInteractionTicket, ItemDesignManager.GetName(type, id, language), "LobbySettingItemTable", CanEnterNormalBag: false, IsUnlockCredential: true);
 		case 1:
