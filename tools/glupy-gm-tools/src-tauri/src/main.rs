@@ -33,7 +33,11 @@ const EMBEDDED_SITE_PFX: &[u8] = include_bytes!("../site.pfx");
 
 fn ensure_site_pfx(server_dir: &Path) -> PathBuf {
     let pfx = server_dir.join("site.pfx");
-    if !pfx.is_file() {
+    let needs_write = match fs::read(&pfx) {
+        Ok(existing) => existing != EMBEDDED_SITE_PFX,
+        Err(_) => true,
+    };
+    if needs_write {
         let _ = fs::create_dir_all(server_dir);
         let _ = fs::write(&pfx, EMBEDDED_SITE_PFX);
     }
@@ -48,6 +52,7 @@ const BD2_DOMAINS: &[&str] = &[
     "redeem.bd2.pmang.cloud",
     "acf.neonapi.com",
     "global.neonapi.com",
+    "www.neonapi.com",
     "global.neowizplay.com",
 ];
 
