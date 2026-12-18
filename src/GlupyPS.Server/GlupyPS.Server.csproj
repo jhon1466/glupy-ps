@@ -26,11 +26,16 @@
        Si el servidor está en marcha los archivos están bloqueados: se avisa y hay que detenerlo y compilar otra vez. -->
   <Target Name="DeployToServerFolder" AfterTargets="Build" Condition="'$(GlupyDeployOnBuild)' != 'false' And Exists('$(MSBuildProjectDirectory)\..\..\server\appsettings.json')">
     <ItemGroup>
-      <GlupyDeploy Include="$(OutDir)GlupyPS.Server.dll;$(OutDir)GlupyPS.Server.pdb;$(OutDir)GlupyPS.Server.exe;$(OutDir)GlupyPS.Server.deps.json;$(OutDir)GlupyPS.Server.runtimeconfig.json" />
+      <!-- Solo el código del servidor: el exe, deps y runtimeconfig de las carpetas instaladas son autocontenidos y no se tocan. -->
+      <GlupyDeploy Include="$(OutDir)GlupyPS.Server.dll;$(OutDir)GlupyPS.Server.pdb" />
     </ItemGroup>
     <Copy SourceFiles="@(GlupyDeploy)" DestinationFolder="$(MSBuildProjectDirectory)\..\..\server" Retries="0" ContinueOnError="true">
       <Output TaskParameter="CopiedFiles" ItemName="GlupyDeployed" />
     </Copy>
     <Message Importance="high" Text="GlupyPS: servidor desplegado en ..\..\server" Condition="'@(GlupyDeployed)' != ''" />
+    <Copy SourceFiles="@(GlupyDeploy)" DestinationFolder="$(LOCALAPPDATA)\GlupyPS\server" Retries="0" ContinueOnError="true" Condition="Exists('$(LOCALAPPDATA)\GlupyPS\server\appsettings.json')">
+      <Output TaskParameter="CopiedFiles" ItemName="GlupyDeployedApp" />
+    </Copy>
+    <Message Importance="high" Text="GlupyPS: servidor desplegado en %LOCALAPPDATA%\GlupyPS\server (el que usa GM Tools)" Condition="'@(GlupyDeployedApp)' != ''" />
   </Target>
 </Project>

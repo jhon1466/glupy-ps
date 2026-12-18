@@ -394,6 +394,7 @@ public class GameUserService : IGameUserService, IBatchEndpointService
 			};
 			list.Add(item);
 		}
+		Bd2.Server.Common.Managers.DeckFix.AssignPositions(list);
 		await _db.Insertable<DeckInfoDao>(list).ExecuteCommandAsync();
 		DeckSaveResponse deckSaveResponse = new DeckSaveResponse();
 		if (list.Count > 0)

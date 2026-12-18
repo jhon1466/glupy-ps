@@ -33,7 +33,12 @@ public class GameDeckInfoService : IGameDeckInfoService, IBatchEndpointService
 	public GameActionResult DeckInfo(string data, string uid)
 	{
 		DeckInfoResponse deckInfoResponse = new DeckInfoResponse();
-		foreach (DeckInfoDao item in _db.Queryable<DeckInfoDao>().Where((Expression<Func<DeckInfoDao, bool>>)((DeckInfoDao it) => it.Uid == long.Parse(uid))).ToList())
+		List<DeckInfoDao> deckRows = _db.Queryable<DeckInfoDao>().Where((Expression<Func<DeckInfoDao, bool>>)((DeckInfoDao it) => it.Uid == long.Parse(uid))).ToList();
+		if (Bd2.Server.Common.Managers.DeckFix.Normalize(_db, long.Parse(uid), deckRows))
+		{
+			deckRows = _db.Queryable<DeckInfoDao>().Where((Expression<Func<DeckInfoDao, bool>>)((DeckInfoDao it) => it.Uid == long.Parse(uid))).ToList();
+		}
+		foreach (DeckInfoDao item in deckRows)
 		{
 			deckInfoResponse.DeckInfo.Add(((IMapperBase)_mapper).Map<DeckDBInfo>((object)item));
 		}
