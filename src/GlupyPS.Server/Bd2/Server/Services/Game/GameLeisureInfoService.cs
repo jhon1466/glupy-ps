@@ -718,6 +718,31 @@ public class GameLeisureInfoService : IGameLeisureInfoService, IBatchEndpointSer
 				LastMessageUpdateTime = item.LastMessageUpdateTime
 			});
 		}
+		var choices = _db.Queryable<DatingMessageChoiceDao>().Where(x => x.Uid == uidLong).ToList();
+		foreach (var c in choices)
+		{
+			datingInfoResponse.MessageChoiceInfo.Add(new DatingMessageChoiceDBInfo
+			{
+				GroupId = c.GroupId,
+				Id = c.MessageId,
+				SelectTextId = c.SelectTextId
+			});
+			if (c.RewardClaimed)
+			{
+				datingInfoResponse.RewardInfo.Add(new DatingMessageRewardInfo
+				{
+					GroupId = c.GroupId,
+					Id = c.MessageId
+				});
+			}
+		}
+		var apState = _db.Queryable<DatingApStateDao>().First(x => x.Uid == uidLong);
+		if (apState != null)
+		{
+			DateTime n = DateTime.UtcNow;
+			int today = n.Year * 10000 + n.Month * 100 + n.Day;
+			datingInfoResponse.DailyPurchaseCount = apState.DayKey == today ? apState.DailyPurchaseCount : 0;
+		}
 		return ResultUtil.CreateResult(datingInfoResponse);
 	}
 

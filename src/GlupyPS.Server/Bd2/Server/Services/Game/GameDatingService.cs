@@ -38,18 +38,18 @@ public class GameDatingService : IGameDatingService, IBatchEndpointService
 		return n.Year * 10000 + n.Month * 100 + n.Day;
 	}
 
-	private DatingEpisodeStateDao EnsureEpisode(long uid, int groupId)
+	private DatingInfoDao EnsureEpisode(long uid, int groupId)
 	{
-		DatingEpisodeStateDao ep = _db.Queryable<DatingEpisodeStateDao>().First(x => x.Uid == uid && x.GroupId == groupId);
+		DatingInfoDao ep = _db.Queryable<DatingInfoDao>().First(x => x.Uid == uid && x.GroupId == groupId);
 		if (ep == null)
 		{
-			ep = new DatingEpisodeStateDao { Uid = uid, GroupId = groupId };
+			ep = new DatingInfoDao { Uid = uid, GroupId = groupId };
 			ep.Index = _db.Insertable(ep).ExecuteReturnIdentity();
 		}
 		return ep;
 	}
 
-	private static DatingEpisodeDBInfo ToProto(DatingEpisodeStateDao ep)
+	private static DatingEpisodeDBInfo ToProto(DatingInfoDao ep)
 	{
 		return new DatingEpisodeDBInfo
 		{
@@ -137,20 +137,18 @@ public class GameDatingService : IGameDatingService, IBatchEndpointService
 			.FirstOrDefault(x => x.GroupId == req.GroupId && x.Id == req.Id);
 		if (row == null) return ResultUtil.CreateErrorResult(-1);
 
-		DatingEpisodeStateDao ep = EnsureEpisode(self, req.GroupId);
-		if (ep.LastClearId >= req.Id)
-		{
-			return ResultUtil.CreateErrorResult(-1);
-		}
-
-		ep.LastClearId = req.Id;
-		ep.DatingPoint += Math.Max(1, row.RewardDatingPoint);
-		_db.Updateable(ep).ExecuteCommand();
-
+		DatingInfoDao ep = EnsureEpisode(self, req.GroupId);
 		RewardDBInfoBundle bundle = new RewardDBInfoBundle();
-		if (row.RewardType > 0 && row.RewardCount > 0)
+		if (ep.LastClearId < req.Id)
 		{
-			InventoryOps.GrantReward(_db, self, row.RewardType, row.RewardId, row.RewardCount, bundle);
+			ep.LastClearId = req.Id;
+			ep.DatingPoint += Math.Max(1, row.RewardDatingPoint);
+			_db.Updateable(ep).ExecuteCommand();
+
+			if (row.RewardType > 0 && row.RewardCount > 0)
+			{
+				InventoryOps.GrantReward(_db, self, row.RewardType, row.RewardId, row.RewardCount, bundle);
+			}
 		}
 
 		return ResultUtil.CreateResult(new DatingEpisodeClearResponse
@@ -165,7 +163,7 @@ public class GameDatingService : IGameDatingService, IBatchEndpointService
 	{
 		long self = long.Parse(uid);
 		DatingMessageUpdateRequest req = Parse(data, DatingMessageUpdateRequest.Parser);
-		DatingEpisodeStateDao ep = EnsureEpisode(self, req.GroupId);
+		DatingInfoDao ep = EnsureEpisode(self, req.GroupId);
 		long now = ResetTimes.NowMs();
 		ep.LastMessageGroupId = req.GroupId;
 		ep.LastMessageId = req.Id;

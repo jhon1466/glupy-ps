@@ -418,8 +418,34 @@ public class GameInventoryMiscService : IGameInventoryMiscService, IBatchEndpoin
 		long self = long.Parse(uid);
 		ContentOpenRequest req = Parse(data, ContentOpenRequest.Parser);
 		RewardDBInfoBundle bundle = new RewardDBInfoBundle();
-		// Abrir contenido no tiene recompensa en ContentOpenTable (solo desbloquea): se registra sin premio.
 		ClaimOnce(self, $"contentopen:{req.Type}");
+		int groupId = (int)req.Type;
+		var rows = DesignCache.Get("ContentOpenTable", D.ContentOpenTable.Parser)
+			.Where(x => x.GroupId == groupId && x.TicketId > 0)
+			.ToList();
+		foreach (var row in rows)
+		{
+			bool has = _db.Queryable<ItemSpecialInfoDao>().Any(x => x.Uid == self && x.Id == row.TicketId && x.Type == 19)
+				|| _db.Queryable<ItemInfoDao>().Any(x => x.Uid == self && x.Id == row.TicketId && x.Type == 19);
+			if (!has)
+			{
+				long idx = _db.Insertable(new ItemSpecialInfoDao
+				{
+					Uid = self,
+					Id = row.TicketId,
+					Type = 19,
+					Count = 1,
+					ExpiryTime = 0L
+				}).ExecuteReturnIdentity();
+				bundle.ItemInfo.Add(new ItemDBInfo
+				{
+					InvenIndex = idx,
+					Id = row.TicketId,
+					Type = 19,
+					Count = 1
+				});
+			}
+		}
 		return ResultUtil.CreateResult(new ContentOpenResponse { RewardInfoBundle = bundle });
 	}
 

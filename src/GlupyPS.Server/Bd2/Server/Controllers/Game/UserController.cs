@@ -65,16 +65,6 @@ public class UserController : ControllerBase
 	public GameActionResult PictorialBookInfo()
 	{
 		PictorialBookInfoResponse pictorialBookInfoResponse = new PictorialBookInfoResponse();
-		pictorialBookInfoResponse.PictorialbookInfo.Add(new PictorialBookDBInfo
-		{
-			Id = 4,
-			GroupId = 2
-		});
-		pictorialBookInfoResponse.PictorialbookInfo.Add(new PictorialBookDBInfo
-		{
-			Id = 5,
-			GroupId = 1
-		});
 		return ResultUtil.CreateResult(pictorialBookInfoResponse);
 	}
 
