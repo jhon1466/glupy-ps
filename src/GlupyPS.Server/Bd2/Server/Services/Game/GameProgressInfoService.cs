@@ -159,13 +159,26 @@ public class GameProgressInfoService : IGameProgressInfoService, IBatchEndpointS
 		long uidLong = long.Parse(uid);
 		MissionInfoResponse missionInfoResponse = new MissionInfoResponse();
 		List<MissionInfoDao> list = _db.Queryable<MissionInfoDao>().Where((Expression<Func<MissionInfoDao, bool>>)((MissionInfoDao x) => x.Uid == uidLong)).ToList();
+		var seenGroups = new HashSet<int>();
 		foreach (MissionInfoDao item in list)
 		{
+			seenGroups.Add(item.GroupId);
 			missionInfoResponse.MissionInfo.Add(new MissionDBInfo
 			{
 				GroupId = item.GroupId,
 				Value = item.Value,
 				IsComplete = (item.IsComplete == 1)
+			});
+		}
+		var progress = _db.Queryable<MissionProgressDao>().Where(x => x.Uid == uidLong).ToList();
+		foreach (var grp in progress.GroupBy(x => x.GroupId))
+		{
+			if (seenGroups.Contains(grp.Key)) continue;
+			missionInfoResponse.MissionInfo.Add(new MissionDBInfo
+			{
+				GroupId = grp.Key,
+				Value = grp.Max(x => x.Value),
+				IsComplete = false
 			});
 		}
 		return ResultUtil.CreateResult(missionInfoResponse);
@@ -191,8 +204,17 @@ public class GameProgressInfoService : IGameProgressInfoService, IBatchEndpointS
 	public GameActionResult MailInfo(string data, string uid)
 	{
 		MailInfoRequest mailInfoRequest = new MailInfoRequest();
-		mailInfoRequest = MailInfoRequest.Parser.ParseFrom(Convert.FromBase64String(data));
-		_logger.LogInformation("邮件 {}", mailInfoRequest);
+		if (!string.IsNullOrWhiteSpace(data))
+		{
+			try
+			{
+				mailInfoRequest = MailInfoRequest.Parser.ParseFrom(Convert.FromBase64String(AesUtils.AesDecryptOrRaw(data)));
+			}
+			catch
+			{
+			}
+		}
+		_logger.LogInformation("MailInfo: uid={Uid}, startInvenIndex={Start}", uid, mailInfoRequest.StartInvenIndex);
 		List<MailDBInfo> list = new List<MailDBInfo>();
 		foreach (MailInfoDao item in _db.Queryable<MailInfoDao>().Where((Expression<Func<MailInfoDao, bool>>)((MailInfoDao x) => x.Uid == (long)int.Parse(uid) && x.InvenIndex > mailInfoRequest.StartInvenIndex && x.IsOpen == 0)).ToList())
 		{

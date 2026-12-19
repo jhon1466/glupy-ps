@@ -117,11 +117,21 @@ public class GameWorldQuestService : IGameWorldQuestService, IBatchEndpointServi
 		long self = long.Parse(uid);
 		FieldObjectResearchRequest req = Parse(data, FieldObjectResearchRequest.Parser);
 		RewardDBInfoBundle bundle = new RewardDBInfoBundle();
-		Dictionary<int, long> ro = PackRaw.Row(req.PackId, "FieldResearchObjectTable", req.ObjectId);
-		if (ro == null) return ResultUtil.CreateErrorResult(-1);
+		Dictionary<int, long>? ro = PackRaw.Row(req.PackId, "FieldResearchObjectTable", req.ObjectId);
 		if (ClaimOnce(self, $"fobjres:{req.PackId}:{req.ObjectId}"))
 		{
-			TableReward.Give(_db, self, (int)PackRaw.Get(ro, 16), (int)PackRaw.Get(ro, 15), (int)PackRaw.Get(ro, 14), bundle);
+			if (ro != null)
+			{
+				TableReward.Give(_db, self, (int)PackRaw.Get(ro, 16), (int)PackRaw.Get(ro, 15), (int)PackRaw.Get(ro, 14), bundle);
+			}
+			else
+			{
+				Dictionary<int, long>? grp = PackRaw.Row(req.PackId, "FieldRewardObjectGroupTable", req.ObjectId);
+				if (grp != null)
+				{
+					TableReward.Group(_db, self, (int)PackRaw.Get(grp, 10), bundle);
+				}
+			}
 		}
 		FieldObjectResearchResponse res = new FieldObjectResearchResponse();
 		res.RewardItem.AddRange(bundle.ItemInfo);

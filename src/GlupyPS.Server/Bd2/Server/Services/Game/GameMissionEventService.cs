@@ -146,12 +146,27 @@ public class GameMissionEventService : IGameMissionEventService, IBatchEndpointS
 		{
 			MissionProgressDao row = _db.Queryable<MissionProgressDao>()
 				.First(x => x.Uid == self && x.GroupId == u.GroupId && x.MissionId == u.Id);
+			int newVal = u.Value;
 			if (row == null)
-				_db.Insertable(new MissionProgressDao { Uid = self, GroupId = u.GroupId, MissionId = u.Id, Value = u.Value }).ExecuteCommand();
+				_db.Insertable(new MissionProgressDao { Uid = self, GroupId = u.GroupId, MissionId = u.Id, Value = newVal }).ExecuteCommand();
 			else
 			{
-				row.Value = Math.Max(row.Value, u.Value);
+				newVal = Math.Max(row.Value, u.Value);
+				row.Value = newVal;
 				_db.Updateable(row).UpdateColumns(x => new { x.Value }).ExecuteCommand();
+			}
+
+			// Keep MissionInfoDao in sync so MissionInfo returns updated progress
+			MissionInfoDao info = _db.Queryable<MissionInfoDao>()
+				.First(x => x.Uid == self && x.GroupId == u.GroupId);
+			if (info == null)
+			{
+				_db.Insertable(new MissionInfoDao { Uid = self, GroupId = u.GroupId, Value = newVal, IsComplete = 0, IsReward = 0 }).ExecuteCommand();
+			}
+			else if (newVal > info.Value)
+			{
+				info.Value = newVal;
+				_db.Updateable(info).UpdateColumns(x => new { x.Value }).ExecuteCommand();
 			}
 		}
 		return ResultUtil.CreateResult(new MissionUpdateResponse());
@@ -173,6 +188,13 @@ public class GameMissionEventService : IGameMissionEventService, IBatchEndpointS
 			if (req.IsAll && (prog == null || prog.Value < m.ConditionValue)) continue;
 			if (!ClaimOnce(self, $"mission:{m.GroupType}:{m.GroupId}:{m.Id}:{req.EventId}")) continue;
 			TableReward.Give(_db, self, m.RewardType, m.RewardId, m.RewardCount, bundle);
+			MissionInfoDao info = _db.Queryable<MissionInfoDao>().First(x => x.Uid == self && x.GroupId == m.GroupId);
+			if (info != null)
+			{
+				info.IsComplete = 1;
+				info.IsReward = 1;
+				_db.Updateable(info).UpdateColumns(x => new { x.IsComplete, x.IsReward }).ExecuteCommand();
+			}
 			got++;
 		}
 		if (got == 0) return ResultUtil.CreateErrorResult(-1);

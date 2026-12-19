@@ -96,6 +96,40 @@ public class GameShopGachaService : IGameShopGachaService, IBatchEndpointService
 		long self = long.Parse(uid);
 		Parse(data, ShopInfoRequest.Parser);
 		ShopInfoResponse res = new ShopInfoResponse { ShopRandSeed = 1, NeedFavoriteMigration = false };
+
+		var shops = DesignCache.Get("ShopTable", D.ShopTable.Parser);
+		var productsByGroup = DesignCache.Get("ProductTable", D.ProductTable.Parser)
+			.GroupBy(p => p.GroupId)
+			.ToDictionary(g => g.Key, g => g.ToList());
+		var boughtMap = _db.Queryable<ShopPurchaseRecordDao>()
+			.Where(x => x.Uid == self && x.SaleGroup == 0)
+			.ToList()
+			.GroupBy(x => (x.GroupId, x.ProductId))
+			.ToDictionary(g => g.Key, g => g.Sum(r => r.BuyCount));
+
+		foreach (var shop in shops)
+		{
+			if (shop.Id <= 0) continue;
+			ShopDBInfo sdb = new ShopDBInfo
+			{
+				ShopId = shop.Id,
+				ShopRemainTime = 86400
+			};
+			if (productsByGroup.TryGetValue(shop.Id, out var prods))
+			{
+				foreach (var prod in prods)
+				{
+					boughtMap.TryGetValue((shop.Id, prod.Id), out int bought);
+					sdb.ProductInfo.Add(new ProductDBInfo
+					{
+						Id = prod.Id,
+						BuyCount = bought
+					});
+				}
+			}
+			res.ShopInfo.Add(sdb);
+		}
+
 		foreach (var grp in _db.Queryable<ShopFavoriteDao>().Where(x => x.Uid == self).ToList().GroupBy(x => x.ShopId))
 		{
 			ShopFavoriteDBInfo f = new ShopFavoriteDBInfo { ShopId = grp.Key };
@@ -115,12 +149,22 @@ public class GameShopGachaService : IGameShopGachaService, IBatchEndpointService
 		{
 			return ResultUtil.CreateErrorResult(-1);
 		}
+		var products = DesignCache.Get("ProductTable", D.ProductTable.Parser);
 		foreach (ShopBuyInfo sb in req.ShopBuyInfo)
 		{
 			foreach (ShopItemDBInfo item in sb.ItemInfo)
 			{
 				if (item.ItemCount <= 0) continue;
-				InventoryOps.GrantReward(_db, self, 8, item.Id, item.ItemCount, bundle);
+				var prod = products.FirstOrDefault(p => p.GroupId == sb.ShopId && p.Id == item.Id);
+				if (prod != null && prod.ElementType > 0)
+				{
+					int totalCount = Math.Max(1, prod.ElementCount) * item.ItemCount;
+					InventoryOps.GrantReward(_db, self, prod.ElementType, prod.ElementId, totalCount, bundle);
+				}
+				else
+				{
+					InventoryOps.GrantReward(_db, self, 8, item.Id, item.ItemCount, bundle);
+				}
 				ShopPurchaseRecordDao rec = _db.Queryable<ShopPurchaseRecordDao>()
 					.First(x => x.Uid == self && x.GroupId == sb.ShopId && x.ProductId == item.Id && x.SaleGroup == 0);
 				if (rec == null)
