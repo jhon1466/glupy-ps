@@ -148,7 +148,7 @@ public class GameMissionEventService : IGameMissionEventService, IBatchEndpointS
 				.First(x => x.Uid == self && x.GroupId == u.GroupId && x.MissionId == u.Id);
 			int newVal = u.Value;
 			if (row == null)
-				_db.Insertable(new MissionProgressDao { Uid = self, GroupId = u.GroupId, MissionId = u.Id, Value = newVal }).ExecuteCommand();
+				_db.Insertable(new MissionProgressDao { Uid = self, GroupType = TableReward.T("MissionTable", D.MissionTable.Parser).FirstOrDefault(x => x.GroupId == u.GroupId && x.Id == u.Id)?.GroupType ?? 2, GroupId = u.GroupId, MissionId = u.Id, Value = newVal }).ExecuteCommand();
 			else
 			{
 				newVal = Math.Max(row.Value, u.Value);
@@ -185,19 +185,17 @@ public class GameMissionEventService : IGameMissionEventService, IBatchEndpointS
 		{
 			// Si el juego ha informado el progreso de la misión, tiene que estar completa.
 			MissionProgressDao prog = _db.Queryable<MissionProgressDao>().First(x => x.Uid == self && x.GroupId == m.GroupId && x.MissionId == m.Id);
-			if (req.IsAll && (prog == null || prog.Value < m.ConditionValue)) continue;
+			// Diarias y semanales: solo se cobran completas (el servidor cuenta su progreso).
+			bool tracked = m.GroupType == 0 || m.GroupType == 1;
+			if ((req.IsAll || tracked) && (prog == null || prog.Value < m.ConditionValue)) continue;
 			if (!ClaimOnce(self, $"mission:{m.GroupType}:{m.GroupId}:{m.Id}:{req.EventId}")) continue;
 			TableReward.Give(_db, self, m.RewardType, m.RewardId, m.RewardCount, bundle);
-			MissionInfoDao info = _db.Queryable<MissionInfoDao>().First(x => x.Uid == self && x.GroupId == m.GroupId);
-			if (info != null)
-			{
-				info.IsComplete = 1;
-				info.IsReward = 1;
-				_db.Updateable(info).UpdateColumns(x => new { x.IsComplete, x.IsReward }).ExecuteCommand();
-			}
+			// Un registro por misión cobrada (Value = id de la misión) para que MissionInfo la marque.
+			_db.Insertable(new MissionInfoDao { Uid = self, GroupId = m.GroupId, Value = m.Id, IsComplete = 1, IsReward = 1 }).ExecuteCommand();
 			got++;
 		}
 		if (got == 0) return ResultUtil.CreateErrorResult(-1);
+		Bd2.Server.Common.Managers.MissionTracker.OnMissionClaimed(_db, self, got);
 		return ResultUtil.CreateResult(new MissionClearResponse { RewardInfoBundle = bundle });
 	}
 

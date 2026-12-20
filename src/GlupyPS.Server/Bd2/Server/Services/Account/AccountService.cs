@@ -30,7 +30,7 @@ public class AccountService : IAccountService
 	{
 		_logger.LogInformation("Solicitud de inicio de sesión {}", accountDto.ToString());
 		string text = "";
-		AccountDao accountDao = _db.Queryable<AccountDao>().Single((Expression<Func<AccountDao, bool>>)((AccountDao x) => x.UserName == accountDto.userName));
+		AccountDao accountDao = _db.Queryable<AccountDao>().First((Expression<Func<AccountDao, bool>>)((AccountDao x) => x.UserName == accountDto.userName));
 		if (accountDao != null)
 		{
 			if (accountDto.password != accountDao.Password)
@@ -74,7 +74,7 @@ public class AccountService : IAccountService
 	public async Task<Dictionary<string, object>> SendMail(SendMailDto dto)
 	{
 		_logger.LogInformation("Solicitud de envío de correo {}", dto.uid);
-		UserInfoDao userInfoDao = await _db.Queryable<UserInfoDao>().SingleAsync((Expression<Func<UserInfoDao, bool>>)((UserInfoDao x) => x.UserId == dto.uid));
+		UserInfoDao userInfoDao = await _db.Queryable<UserInfoDao>().FirstAsync((Expression<Func<UserInfoDao, bool>>)((UserInfoDao x) => x.UserId == dto.uid));
 		if (userInfoDao == null)
 		{
 			return new Dictionary<string, object>

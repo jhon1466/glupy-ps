@@ -222,7 +222,7 @@ public class GameUserService : IGameUserService, IBatchEndpointService
 
 	public async Task<GameActionResult> LoginUser(string uid)
 	{
-		UserInfoDao userInfoDao = await _db.Queryable<UserInfoDao>().SingleAsync((Expression<Func<UserInfoDao, bool>>)((UserInfoDao it) => it.OwnerIndex == long.Parse(uid)));
+		UserInfoDao userInfoDao = await _db.Queryable<UserInfoDao>().FirstAsync((Expression<Func<UserInfoDao, bool>>)((UserInfoDao it) => it.OwnerIndex == long.Parse(uid)));
 		if (userInfoDao == null)
 		{
 			return new GameActionResult
@@ -238,7 +238,8 @@ public class GameUserService : IGameUserService, IBatchEndpointService
 			await CreateDefaultChars(uid);
 		}
 		int fixedRefs = Bd2.Server.Common.Managers.CharRefFix.Clean(_db, userInfoDao.OwnerIndex)
-			+ Bd2.Server.Common.Managers.CharCostumeFix.EnsureAll(_db, userInfoDao.OwnerIndex);
+			+ Bd2.Server.Common.Managers.CharCostumeFix.EnsureAll(_db, userInfoDao.OwnerIndex)
+			+ Bd2.Server.Common.Managers.ContentTicketFix.Ensure(_db, userInfoDao.OwnerIndex);
 		if (fixedRefs > 0)
 		{
 			_logger.LogWarning("LoginUser: uid={} cleaned {} references to missing characters", uid, fixedRefs);
@@ -294,7 +295,7 @@ public class GameUserService : IGameUserService, IBatchEndpointService
 
 	public async Task<GameActionResult> NoticeDetailInfo(int id)
 	{
-		NoticeInfoDao noticeInfoDao = await _db.Queryable<NoticeInfoDao>().SingleAsync((Expression<Func<NoticeInfoDao, bool>>)((NoticeInfoDao it) => it.Id == id));
+		NoticeInfoDao noticeInfoDao = await _db.Queryable<NoticeInfoDao>().FirstAsync((Expression<Func<NoticeInfoDao, bool>>)((NoticeInfoDao it) => it.Id == id));
 		NoticeDetailInfoResponse noticeDetailInfoResponse = new NoticeDetailInfoResponse();
 		NoticeContentsInfo noticeContentsInfo = new NoticeContentsInfo();
 		if (noticeInfoDao.NoticeContent != null)
@@ -371,7 +372,7 @@ public class GameUserService : IGameUserService, IBatchEndpointService
 			PackId = position.PackId,
 			Position = position.PackPosition
 		};
-		PositionInfoDao positionInfoDao2 = await _db.Queryable<PositionInfoDao>().SingleAsync((Expression<Func<PositionInfoDao, bool>>)((PositionInfoDao it) => it.Uid == long.Parse(uid) && it.PackId == position.PackId));
+		PositionInfoDao positionInfoDao2 = await _db.Queryable<PositionInfoDao>().FirstAsync((Expression<Func<PositionInfoDao, bool>>)((PositionInfoDao it) => it.Uid == long.Parse(uid) && it.PackId == position.PackId));
 		if (positionInfoDao2 == null)
 		{
 			await _db.Insertable<PositionInfoDao>(positionInfoDao).ExecuteCommandAsync();
@@ -429,7 +430,7 @@ public class GameUserService : IGameUserService, IBatchEndpointService
 	public async Task<GameActionResult> PresetSave(PresetSaveRequest req, string uid)
 	{
 		_logger.LogInformation("预设保存 {}", req);
-		PresetInfoDao presetInfoDao = await _db.Queryable<PresetInfoDao>().SingleAsync((Expression<Func<PresetInfoDao, bool>>)((PresetInfoDao x) => x.Uid == long.Parse(uid) && x.Slot == req.PresetInfo.Slot));
+		PresetInfoDao presetInfoDao = await _db.Queryable<PresetInfoDao>().FirstAsync((Expression<Func<PresetInfoDao, bool>>)((PresetInfoDao x) => x.Uid == long.Parse(uid) && x.Slot == req.PresetInfo.Slot));
 		if (presetInfoDao == null)
 		{
 			PresetInfoDao presetInfoDao2 = new PresetInfoDao
@@ -476,7 +477,7 @@ public class GameUserService : IGameUserService, IBatchEndpointService
 
 	public async Task<GameActionResult> WaypointSave(WaypointSaveRequest req, string uid)
 	{
-		WayPointInfoDao wayPointInfoDao = await _db.Queryable<WayPointInfoDao>().SingleAsync((Expression<Func<WayPointInfoDao, bool>>)((WayPointInfoDao it) => it.Uid == long.Parse(uid) && it.PackId == req.PackId));
+		WayPointInfoDao wayPointInfoDao = await _db.Queryable<WayPointInfoDao>().FirstAsync((Expression<Func<WayPointInfoDao, bool>>)((WayPointInfoDao it) => it.Uid == long.Parse(uid) && it.PackId == req.PackId));
 		if (wayPointInfoDao == null)
 		{
 			List<int> list = new List<int>();
@@ -501,7 +502,7 @@ public class GameUserService : IGameUserService, IBatchEndpointService
 
 	public async Task<GameActionResult> PackPreviewInfo(PackPreviewInfoRequest req, string uid)
 	{
-		QuestInfoDao questInfoDao = await _db.Queryable<QuestInfoDao>().SingleAsync((Expression<Func<QuestInfoDao, bool>>)((QuestInfoDao x) => x.Uid == long.Parse(uid) && x.PackId == req.PackId));
+		QuestInfoDao questInfoDao = await _db.Queryable<QuestInfoDao>().FirstAsync((Expression<Func<QuestInfoDao, bool>>)((QuestInfoDao x) => x.Uid == long.Parse(uid) && x.PackId == req.PackId));
 		PackPreviewInfoResponse packPreviewInfoResponse = new PackPreviewInfoResponse();
 		if (questInfoDao != null)
 		{
@@ -521,7 +522,7 @@ public class GameUserService : IGameUserService, IBatchEndpointService
 
 	public async Task<GameActionResult> MonsterInfo(MonsterInfoRequest req, string uid)
 	{
-		UserInfoDao userInfoDao = await _db.Queryable<UserInfoDao>().SingleAsync((Expression<Func<UserInfoDao, bool>>)((UserInfoDao x) => x.OwnerIndex == long.Parse(uid)));
+		UserInfoDao userInfoDao = await _db.Queryable<UserInfoDao>().FirstAsync((Expression<Func<UserInfoDao, bool>>)((UserInfoDao x) => x.OwnerIndex == long.Parse(uid)));
 		MonsterInfoResponse monsterInfoResponse = new MonsterInfoResponse();
 		if (userInfoDao.LastPlayPackId < 1010)
 		{
@@ -580,7 +581,7 @@ public class GameUserService : IGameUserService, IBatchEndpointService
 			rewardDbInfoBundle.ItemInfo.Add(itemDBInfo);
 			rewardDbInfoBundle.ViewItemInfo.Add(item);
 		}
-		UserInfoDao userInfoDao = await _db.Queryable<UserInfoDao>().SingleAsync((Expression<Func<UserInfoDao, bool>>)((UserInfoDao x) => x.OwnerIndex == long.Parse(uid)));
+		UserInfoDao userInfoDao = await _db.Queryable<UserInfoDao>().FirstAsync((Expression<Func<UserInfoDao, bool>>)((UserInfoDao x) => x.OwnerIndex == long.Parse(uid)));
 		int num = apCost;
 		if (torch)
 		{
@@ -609,7 +610,7 @@ public class GameUserService : IGameUserService, IBatchEndpointService
 
 	public async Task<GameActionResult> ChargeCostInfo(string uid)
 	{
-		UserInfoDao userInfoDao = await _db.Queryable<UserInfoDao>().SingleAsync((Expression<Func<UserInfoDao, bool>>)((UserInfoDao x) => x.OwnerIndex == long.Parse(uid)));
+		UserInfoDao userInfoDao = await _db.Queryable<UserInfoDao>().FirstAsync((Expression<Func<UserInfoDao, bool>>)((UserInfoDao x) => x.OwnerIndex == long.Parse(uid)));
 		ChargeCostInfoResponse chargeCostInfoResponse = new ChargeCostInfoResponse();
 		chargeCostInfoResponse.CostTimeInfo.Add(new CostTimeDBInfo
 		{
@@ -667,7 +668,7 @@ public class GameUserService : IGameUserService, IBatchEndpointService
 	public async Task<GameActionResult> UserPortraitChange(UserPortraitChangeRequest req, string uid)
 	{
 		long uidLong = long.Parse(uid);
-		UserInfoDao userInfoDao = await _db.Queryable<UserInfoDao>().SingleAsync((Expression<Func<UserInfoDao, bool>>)((UserInfoDao x) => x.OwnerIndex == uidLong));
+		UserInfoDao userInfoDao = await _db.Queryable<UserInfoDao>().FirstAsync((Expression<Func<UserInfoDao, bool>>)((UserInfoDao x) => x.OwnerIndex == uidLong));
 		if (userInfoDao == null)
 		{
 			return ResultUtil.CreateResult(new UserPortraitChangeResponse());

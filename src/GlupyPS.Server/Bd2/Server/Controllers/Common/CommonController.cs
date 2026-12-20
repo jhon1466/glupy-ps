@@ -114,7 +114,7 @@ public class CommonController : ControllerBase
 		{
 			SqlSugarScopeProvider dbMain = ((SqlSugarScope)_db).GetConnectionScope((object)"main");
 			_logger.LogInformation("Got Main connection scope");
-			if (await dbMain.Queryable<NeonAccountDao>().SingleAsync((Expression<Func<NeonAccountDao, bool>>)((NeonAccountDao x) => x.Email == email)) == null)
+			if (await dbMain.Queryable<NeonAccountDao>().FirstAsync((Expression<Func<NeonAccountDao, bool>>)((NeonAccountDao x) => x.Email == email)) == null)
 			{
 				await dbMain.Insertable<NeonAccountDao>(new NeonAccountDao
 				{
@@ -148,7 +148,7 @@ public class CommonController : ControllerBase
 		{
 			SqlSugarScopeProvider dbMain = ((SqlSugarScope)_db).GetConnectionScope((object)"main");
 			email = email.Trim().ToLowerInvariant();
-			NeonAccountDao neonAccountDao = await dbMain.Queryable<NeonAccountDao>().SingleAsync((Expression<Func<NeonAccountDao, bool>>)((NeonAccountDao x) => x.Email == email));
+			NeonAccountDao neonAccountDao = await dbMain.Queryable<NeonAccountDao>().FirstAsync((Expression<Func<NeonAccountDao, bool>>)((NeonAccountDao x) => x.Email == email));
 			if (neonAccountDao == null)
 			{
 				neonAccountDao = new NeonAccountDao
@@ -157,7 +157,7 @@ public class CommonController : ControllerBase
 					CreateTime = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
 				};
 				await dbMain.Insertable<NeonAccountDao>(neonAccountDao).ExecuteCommandAsync();
-				neonAccountDao = await dbMain.Queryable<NeonAccountDao>().SingleAsync((Expression<Func<NeonAccountDao, bool>>)((NeonAccountDao x) => x.Email == email));
+				neonAccountDao = await dbMain.Queryable<NeonAccountDao>().FirstAsync((Expression<Func<NeonAccountDao, bool>>)((NeonAccountDao x) => x.Email == email));
 			}
 			long memberId = neonAccountDao.Uid;
 			string text = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
@@ -222,7 +222,7 @@ public class CommonController : ControllerBase
 	{
 		//IL_0013: Unknown result type (might be due to invalid IL or missing references)
 		SqlSugarScopeProvider connectionScope = ((SqlSugarScope)_db).GetConnectionScope((object)"main");
-		NeonAccountDao neonAccountDao = (string.IsNullOrWhiteSpace(accessToken) ? null : connectionScope.Queryable<NeonAccountDao>().Single((Expression<Func<NeonAccountDao, bool>>)((NeonAccountDao x) => x.AccessToken == accessToken)));
+		NeonAccountDao neonAccountDao = (string.IsNullOrWhiteSpace(accessToken) ? null : connectionScope.Queryable<NeonAccountDao>().First((Expression<Func<NeonAccountDao, bool>>)((NeonAccountDao x) => x.AccessToken == accessToken)));
 		if (neonAccountDao == null)
 		{
 			_logger.LogWarning("{Source}: persisted token does not match a local account", source);

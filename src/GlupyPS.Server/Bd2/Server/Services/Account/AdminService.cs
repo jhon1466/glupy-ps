@@ -27,7 +27,7 @@ public class AdminService : IAdminService
 
 	public Dictionary<string, object> AdminLogin(AdminLoginDto dto)
 	{
-		AccountDao accountDao = _db.Queryable<AccountDao>().Single((Expression<Func<AccountDao, bool>>)((AccountDao x) => x.UserName == dto.userName));
+		AccountDao accountDao = _db.Queryable<AccountDao>().First((Expression<Func<AccountDao, bool>>)((AccountDao x) => x.UserName == dto.userName));
 		if (accountDao == null)
 		{
 			return new Dictionary<string, object>
@@ -216,7 +216,7 @@ public class AdminService : IAdminService
 
 	public async Task<Dictionary<string, object>> AdminSendMail(AdminSendMailDto dto)
 	{
-		UserInfoDao userInfoDao = await _db.Queryable<UserInfoDao>().SingleAsync((Expression<Func<UserInfoDao, bool>>)((UserInfoDao x) => x.UserId == dto.uid));
+		UserInfoDao userInfoDao = await _db.Queryable<UserInfoDao>().FirstAsync((Expression<Func<UserInfoDao, bool>>)((UserInfoDao x) => x.UserId == dto.uid));
 		if (userInfoDao == null)
 		{
 			return new Dictionary<string, object>

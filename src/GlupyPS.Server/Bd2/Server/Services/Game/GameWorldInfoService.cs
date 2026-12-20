@@ -94,7 +94,7 @@ public class GameWorldInfoService : IGameWorldInfoService, IBatchEndpointService
 	public GameActionResult WaypointInfo(string data, string uid)
 	{
 		FieldTrapInfoRequest fieldTrapInfoRequest = ProtoUtil.Deserialize<FieldTrapInfoRequest>(data);
-		WayPointInfoDao wayPointInfoDao = _db.Queryable<WayPointInfoDao>().Single((Expression<Func<WayPointInfoDao, bool>>)((WayPointInfoDao it) => it.Uid == long.Parse(uid) && it.PackId == fieldTrapInfoRequest.PackId));
+		WayPointInfoDao wayPointInfoDao = _db.Queryable<WayPointInfoDao>().First((Expression<Func<WayPointInfoDao, bool>>)((WayPointInfoDao it) => it.Uid == long.Parse(uid) && it.PackId == fieldTrapInfoRequest.PackId));
 		WaypointInfoResponse waypointInfoResponse = new WaypointInfoResponse();
 		if (wayPointInfoDao != null)
 		{
@@ -187,7 +187,7 @@ public class GameWorldInfoService : IGameWorldInfoService, IBatchEndpointService
 	{
 		PackInGameInfoRequest packInGameInfoRequest = PackInGameInfoRequest.Parser.ParseFrom(Convert.FromBase64String(data));
 		PackInGameInfoResponse packInGameInfoResponse = new PackInGameInfoResponse();
-		PositionInfoDao positionInfoDao = _db.Queryable<PositionInfoDao>().Single((Expression<Func<PositionInfoDao, bool>>)((PositionInfoDao x) => x.Uid == long.Parse(uid) && x.PackId == packInGameInfoRequest.PackId));
+		PositionInfoDao positionInfoDao = _db.Queryable<PositionInfoDao>().First((Expression<Func<PositionInfoDao, bool>>)((PositionInfoDao x) => x.Uid == long.Parse(uid) && x.PackId == packInGameInfoRequest.PackId));
 		packInGameInfoResponse.Position = ((positionInfoDao == null) ? "{}" : positionInfoDao.Position);
 		foreach (MapActiveInfoDao item in _db.Queryable<MapActiveInfoDao>().Where((Expression<Func<MapActiveInfoDao, bool>>)((MapActiveInfoDao x) => x.Uid == long.Parse(uid) && x.PackId == packInGameInfoRequest.PackId)).ToList())
 		{
@@ -199,7 +199,7 @@ public class GameWorldInfoService : IGameWorldInfoService, IBatchEndpointService
 			packInGameInfoResponse.MapActiveInfo.Add(mapActiveInfo);
 		}
 		packInGameInfoResponse.HuntingGroundInfo = new HuntingGroundDBInfo();
-		QuestInfoDao questInfoDao = _db.Queryable<QuestInfoDao>().Single((Expression<Func<QuestInfoDao, bool>>)((QuestInfoDao x) => x.PackId == packInGameInfoRequest.PackId && x.Uid == long.Parse(uid)));
+		QuestInfoDao questInfoDao = _db.Queryable<QuestInfoDao>().First((Expression<Func<QuestInfoDao, bool>>)((QuestInfoDao x) => x.PackId == packInGameInfoRequest.PackId && x.Uid == long.Parse(uid)));
 		if (questInfoDao == null)
 		{
 			packInGameInfoResponse.QuestInfo.Add(new QuestDBInfo

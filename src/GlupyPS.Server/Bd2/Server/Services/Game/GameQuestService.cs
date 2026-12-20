@@ -85,7 +85,7 @@ public class GameQuestService : IGameQuestService
 	{
 		_logger.LogInformation("QuestClear {}", req);
 		QuestTable1 questTable = QuestManager.GetQuestTable(req.PackId, req.QuestId);
-		QuestInfoDao questInfoDao = await _db.Queryable<QuestInfoDao>().SingleAsync((Expression<Func<QuestInfoDao, bool>>)((QuestInfoDao x) => x.Uid == long.Parse(uid) && x.PackId == req.PackId));
+		QuestInfoDao questInfoDao = await _db.Queryable<QuestInfoDao>().FirstAsync((Expression<Func<QuestInfoDao, bool>>)((QuestInfoDao x) => x.Uid == long.Parse(uid) && x.PackId == req.PackId));
 		if (questInfoDao != null && !string.IsNullOrEmpty(questInfoDao.QuestClear))
 		{
 			List<int> list = JsonConvert.DeserializeObject<List<int>>(questInfoDao.QuestClear) ?? new List<int>();
@@ -186,7 +186,7 @@ public class GameQuestService : IGameQuestService
 
 	public async Task FastCompletePack(long uid, int packId)
 	{
-		QuestInfoDao questInfoDao = await _db.Queryable<QuestInfoDao>().SingleAsync((Expression<Func<QuestInfoDao, bool>>)((QuestInfoDao x) => x.Uid == uid && x.PackId == packId));
+		QuestInfoDao questInfoDao = await _db.Queryable<QuestInfoDao>().FirstAsync((Expression<Func<QuestInfoDao, bool>>)((QuestInfoDao x) => x.Uid == uid && x.PackId == packId));
 		if (questInfoDao == null)
 		{
 			return;
@@ -332,7 +332,7 @@ public class GameQuestService : IGameQuestService
 			case ItemType.Costume:
 			{
 				CostumeTable costumeTable = CostumeManager.GetCostume(questTable.RewardId[i]);
-				if (_db.Queryable<CharInfoDao>().Single((Expression<Func<CharInfoDao, bool>>)((CharInfoDao x) => x.Uid == userId && x.UniqueCharId == costumeTable.UseUniqueCharId)) == null)
+				if (_db.Queryable<CharInfoDao>().First((Expression<Func<CharInfoDao, bool>>)((CharInfoDao x) => x.Uid == userId && x.UniqueCharId == costumeTable.UseUniqueCharId)) == null)
 				{
 					CostumeInfoDao costumeInfoDao = new CostumeInfoDao
 					{
@@ -375,7 +375,7 @@ public class GameQuestService : IGameQuestService
 					});
 					continue;
 				}
-				CostumeInfoDao costumeInfoDao2 = _db.Queryable<CostumeInfoDao>().Single((Expression<Func<CostumeInfoDao, bool>>)((CostumeInfoDao x) => x.Uid == userId && x.Id == costumeTable.Id));
+				CostumeInfoDao costumeInfoDao2 = _db.Queryable<CostumeInfoDao>().First((Expression<Func<CostumeInfoDao, bool>>)((CostumeInfoDao x) => x.Uid == userId && x.Id == costumeTable.Id));
 				if (costumeInfoDao2 == null)
 				{
 					CostumeInfoDao costumeInfoDao3 = new CostumeInfoDao

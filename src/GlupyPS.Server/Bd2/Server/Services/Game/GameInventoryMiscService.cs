@@ -420,6 +420,7 @@ public class GameInventoryMiscService : IGameInventoryMiscService, IBatchEndpoin
 		RewardDBInfoBundle bundle = new RewardDBInfoBundle();
 		ClaimOnce(self, $"contentopen:{req.Type}");
 		int groupId = (int)req.Type;
+		_logger.LogInformation("ContentOpen: uid={Uid} type={Type}", self, groupId);
 		var rows = DesignCache.Get("ContentOpenTable", D.ContentOpenTable.Parser)
 			.Where(x => x.GroupId == groupId && x.TicketId > 0)
 			.ToList();

@@ -178,6 +178,7 @@ public class Program
 				{
 				}
 			}
+			ResultUtil.Failed.Value = false;
 			try
 			{
 				await next();
@@ -224,6 +225,13 @@ public class Program
 				}
 				string text2 = JsonConvert.SerializeObject((object)gameActionResult);
 				await context.Response.WriteAsync(text2);
+				if (gameActionResult != null && gameActionResult.errorType != 0) ResultUtil.Failed.Value = true;
+			}
+			if (isGame && context.Response.StatusCode == 200 && !ResultUtil.Failed.Value && long.TryParse(context.User?.FindFirst("user")?.Value, out long misUid))
+			{
+				string misName = GenericState.NameFromPath(context.Request.Path.Value);
+				if (misName != "BatchRequest")
+					Bd2.Server.Common.Managers.MissionTracker.OnAction(context.RequestServices.GetService<SqlSugar.ISqlSugarClient>(), misUid, misName, GenericState.ParseRequest(misName, gameBody));
 			}
 		});
 		webApplication.UseCors("GlupyGM");

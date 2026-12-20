@@ -430,7 +430,7 @@ public class GameEquipService : IGameEquipService
 				.Where((Expression<Func<EquipInfoDao, bool>>)((EquipInfoDao x) => x.InvenIndex == req.EquipInvenIndex))
 				.ExecuteCommandAsync();
 			EquipOptionReRollConfirmResponse equipOptionReRollConfirmResponse2 = equipOptionReRollConfirmResponse;
-			equipOptionReRollConfirmResponse2.EquipInfo = EquipmentManager.ConvertEquipDbInfo(await _db.Queryable<EquipInfoDao>().SingleAsync((Expression<Func<EquipInfoDao, bool>>)((EquipInfoDao x) => x.InvenIndex == req.EquipInvenIndex)));
+			equipOptionReRollConfirmResponse2.EquipInfo = EquipmentManager.ConvertEquipDbInfo(await _db.Queryable<EquipInfoDao>().FirstAsync((Expression<Func<EquipInfoDao, bool>>)((EquipInfoDao x) => x.InvenIndex == req.EquipInvenIndex)));
 		}
 		else
 		{

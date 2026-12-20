@@ -28,7 +28,7 @@ public class GuildController : ControllerBase
 	{
 		GuildInfoRequest request = ProtoUtil.Deserialize<GuildInfoRequest>(data);
 		long uid = long.Parse(User.FindFirst("user").Value);
-		GuildUserInfoDao guildUserInfoDao = await _db.Queryable<GuildUserInfoDao>().SingleAsync((Expression<Func<GuildUserInfoDao, bool>>)((GuildUserInfoDao x) => x.Uid == uid));
+		GuildUserInfoDao guildUserInfoDao = await _db.Queryable<GuildUserInfoDao>().FirstAsync((Expression<Func<GuildUserInfoDao, bool>>)((GuildUserInfoDao x) => x.Uid == uid));
 		GuildInfoResponse guildInfoResponse = new GuildInfoResponse
 		{
 			GuildInfo = new GuildDBInfo()

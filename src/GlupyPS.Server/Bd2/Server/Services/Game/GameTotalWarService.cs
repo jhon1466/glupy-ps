@@ -32,7 +32,7 @@ public class GameTotalWarService : IGameTotalWarService
 
 	public async Task<GameActionResult> TotalWarInfo(string uid)
 	{
-		TotalWarRankDao totalWarRankDao = await _db.Queryable<TotalWarRankDao>().SingleAsync((Expression<Func<TotalWarRankDao, bool>>)((TotalWarRankDao x) => x.Uid == long.Parse(uid)));
+		TotalWarRankDao totalWarRankDao = await _db.Queryable<TotalWarRankDao>().FirstAsync((Expression<Func<TotalWarRankDao, bool>>)((TotalWarRankDao x) => x.Uid == long.Parse(uid)));
 		TotalWarInfoResponse totalWarInfoResponse = new TotalWarInfoResponse();
 		if (totalWarRankDao != null)
 		{
@@ -73,7 +73,7 @@ public class GameTotalWarService : IGameTotalWarService
 
 	public async Task<GameActionResult> TotalWarDeckPresetSave(TotalWarDeckPresetSaveRequest req, string uid)
 	{
-		TotalWarDeckPresetInfoDao totalWarDeckPresetInfoDao = await _db.Queryable<TotalWarDeckPresetInfoDao>().SingleAsync((Expression<Func<TotalWarDeckPresetInfoDao, bool>>)((TotalWarDeckPresetInfoDao x) => x.Uid == long.Parse(uid) && x.Slot == req.PresetInfo.Slot));
+		TotalWarDeckPresetInfoDao totalWarDeckPresetInfoDao = await _db.Queryable<TotalWarDeckPresetInfoDao>().FirstAsync((Expression<Func<TotalWarDeckPresetInfoDao, bool>>)((TotalWarDeckPresetInfoDao x) => x.Uid == long.Parse(uid) && x.Slot == req.PresetInfo.Slot));
 		if (totalWarDeckPresetInfoDao == null)
 		{
 			TotalWarDeckPresetInfoDao totalWarDeckPresetInfoDao2 = new TotalWarDeckPresetInfoDao
@@ -96,7 +96,7 @@ public class GameTotalWarService : IGameTotalWarService
 
 	public async Task<GameActionResult> TotalWarDeckInfo(string uid)
 	{
-		TotalWarDeckInfoDao totalWarDeckInfoDao = await _db.Queryable<TotalWarDeckInfoDao>().SingleAsync((Expression<Func<TotalWarDeckInfoDao, bool>>)((TotalWarDeckInfoDao x) => x.Uid == long.Parse(uid)));
+		TotalWarDeckInfoDao totalWarDeckInfoDao = await _db.Queryable<TotalWarDeckInfoDao>().FirstAsync((Expression<Func<TotalWarDeckInfoDao, bool>>)((TotalWarDeckInfoDao x) => x.Uid == long.Parse(uid)));
 		TotalWarDeckInfoResponse totalWarDeckInfoResponse = new TotalWarDeckInfoResponse();
 		if (totalWarDeckInfoDao != null)
 		{
@@ -108,7 +108,7 @@ public class GameTotalWarService : IGameTotalWarService
 
 	public async Task<GameActionResult> TotalWarDeckSave(TotalWarDeckSaveRequest req, string uid)
 	{
-		TotalWarDeckInfoDao totalWarDeckInfoDao = await _db.Queryable<TotalWarDeckInfoDao>().SingleAsync((Expression<Func<TotalWarDeckInfoDao, bool>>)((TotalWarDeckInfoDao x) => x.Uid == long.Parse(uid)));
+		TotalWarDeckInfoDao totalWarDeckInfoDao = await _db.Queryable<TotalWarDeckInfoDao>().FirstAsync((Expression<Func<TotalWarDeckInfoDao, bool>>)((TotalWarDeckInfoDao x) => x.Uid == long.Parse(uid)));
 		if (totalWarDeckInfoDao == null)
 		{
 			TotalWarDeckInfoDao totalWarDeckInfoDao2 = new TotalWarDeckInfoDao
@@ -147,7 +147,7 @@ public class GameTotalWarService : IGameTotalWarService
 	public async Task<GameActionResult> TotalWarBattleEnd(TotalWarBattleEndRequest req, string uid)
 	{
 		long score = ((IEnumerable<BattleDamageDBInfo>)req.ScoreInfo).Sum((BattleDamageDBInfo battleDamageDbInfo) => battleDamageDbInfo.Value);
-		TotalWarRankDao totalWarRankDao = await _db.Queryable<TotalWarRankDao>().SingleAsync((Expression<Func<TotalWarRankDao, bool>>)((TotalWarRankDao x) => x.Uid == long.Parse(uid)));
+		TotalWarRankDao totalWarRankDao = await _db.Queryable<TotalWarRankDao>().FirstAsync((Expression<Func<TotalWarRankDao, bool>>)((TotalWarRankDao x) => x.Uid == long.Parse(uid)));
 		if (totalWarRankDao == null)
 		{
 			totalWarRankDao = new TotalWarRankDao

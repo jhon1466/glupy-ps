@@ -122,7 +122,7 @@ public class GameGachaService : IGameGachaService
 			{
 				break;
 			}
-			if (await _db.Queryable<CharInfoDao>().SingleAsync((Expression<Func<CharInfoDao, bool>>)((CharInfoDao x) => x.Uid == userId && x.UniqueCharId == costumeDatas[i].UseUniqueCharId)) == null)
+			if (await _db.Queryable<CharInfoDao>().FirstAsync((Expression<Func<CharInfoDao, bool>>)((CharInfoDao x) => x.Uid == userId && x.UniqueCharId == costumeDatas[i].UseUniqueCharId)) == null)
 			{
 				CostumeTable baseCostume = CostumeManager.GetCostume(costumeDatas[i].Id);
 				CostumeInfoDao newCostumeInfo = new CostumeInfoDao
@@ -170,7 +170,7 @@ public class GameGachaService : IGameGachaService
 			}
 			else
 			{
-				CostumeInfoDao newCostumeInfo = await _db.Queryable<CostumeInfoDao>().SingleAsync((Expression<Func<CostumeInfoDao, bool>>)((CostumeInfoDao x) => x.Uid == userId && x.Id == costumeDatas[i].Id));
+				CostumeInfoDao newCostumeInfo = await _db.Queryable<CostumeInfoDao>().FirstAsync((Expression<Func<CostumeInfoDao, bool>>)((CostumeInfoDao x) => x.Uid == userId && x.Id == costumeDatas[i].Id));
 				if (newCostumeInfo == null)
 				{
 					CostumeInfoDao costumeInfoDao = new CostumeInfoDao
@@ -324,7 +324,7 @@ public class GameGachaService : IGameGachaService
 
 	private void BuyGacha(string uid, int count)
 	{
-		UserInfoDao userInfoDao = _db.Queryable<UserInfoDao>().Single((Expression<Func<UserInfoDao, bool>>)((UserInfoDao x) => x.OwnerIndex == long.Parse(uid)));
+		UserInfoDao userInfoDao = _db.Queryable<UserInfoDao>().First((Expression<Func<UserInfoDao, bool>>)((UserInfoDao x) => x.OwnerIndex == long.Parse(uid)));
 		int num = 200 * count;
 		userInfoDao.FreeJewelry -= num;
 		if (userInfoDao.FreeJewelry < 0)

@@ -157,28 +157,19 @@ public class GameProgressInfoService : IGameProgressInfoService, IBatchEndpointS
 	public GameActionResult MissionInfo(string data, string uid)
 	{
 		long uidLong = long.Parse(uid);
+		Bd2.Server.Common.Managers.MissionTracker.Reset(_db, uidLong);
 		MissionInfoResponse missionInfoResponse = new MissionInfoResponse();
-		List<MissionInfoDao> list = _db.Queryable<MissionInfoDao>().Where((Expression<Func<MissionInfoDao, bool>>)((MissionInfoDao x) => x.Uid == uidLong)).ToList();
-		var seenGroups = new HashSet<int>();
-		foreach (MissionInfoDao item in list)
+		// Progreso por misión (GroupType, GroupId, Id). IsComplete = recompensa ya cobrada.
+		var claimed = _db.Queryable<MissionInfoDao>().Where(x => x.Uid == uidLong && x.IsReward == 1).ToList();
+		foreach (MissionProgressDao p in _db.Queryable<MissionProgressDao>().Where(x => x.Uid == uidLong).ToList())
 		{
-			seenGroups.Add(item.GroupId);
 			missionInfoResponse.MissionInfo.Add(new MissionDBInfo
 			{
-				GroupId = item.GroupId,
-				Value = item.Value,
-				IsComplete = (item.IsComplete == 1)
-			});
-		}
-		var progress = _db.Queryable<MissionProgressDao>().Where(x => x.Uid == uidLong).ToList();
-		foreach (var grp in progress.GroupBy(x => x.GroupId))
-		{
-			if (seenGroups.Contains(grp.Key)) continue;
-			missionInfoResponse.MissionInfo.Add(new MissionDBInfo
-			{
-				GroupId = grp.Key,
-				Value = grp.Max(x => x.Value),
-				IsComplete = false
+				GroupType = p.GroupType,
+				GroupId = p.GroupId,
+				Id = p.MissionId,
+				Value = p.Value,
+				IsComplete = claimed.Any(c => c.GroupId == p.GroupId && c.Value == p.MissionId)
 			});
 		}
 		return ResultUtil.CreateResult(missionInfoResponse);

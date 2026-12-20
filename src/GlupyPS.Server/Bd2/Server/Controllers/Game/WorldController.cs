@@ -132,7 +132,21 @@ public class WorldController : ControllerBase
 	public GameActionResult AchievementUpdate([FromBody] string data)
 	{
 		AchievementUpdateRequest achievementUpdateRequest = ProtoUtil.Deserialize<AchievementUpdateRequest>(data);
-		_logger.LogInformation("更新成就: {}", achievementUpdateRequest);
+		_logger.LogInformation("AchievementUpdate: {}", achievementUpdateRequest);
+		// Guarda el progreso del logro (antes solo se registraba y se perdía).
+		long uid = long.Parse(User.FindFirst("user").Value);
+		int groupId = achievementUpdateRequest.GroupId;
+		if (groupId > 0 && achievementUpdateRequest.AddValue > 0)
+		{
+			AchievementInfoDao row = _db.Queryable<AchievementInfoDao>().First(x => x.Uid == uid && x.GroupId == groupId);
+			if (row == null)
+				_db.Insertable(new AchievementInfoDao { Uid = uid, GroupId = groupId, Value = achievementUpdateRequest.AddValue, MaxClearId = 0 }).ExecuteCommand();
+			else
+			{
+				row.Value += achievementUpdateRequest.AddValue;
+				_db.Updateable(row).UpdateColumns(x => new { x.Value }).ExecuteCommand();
+			}
+		}
 		return ResultUtil.CreateResult(MessageExtensions.ToByteArray((IMessage)(object)new AchievementUpdateResponse()), 11);
 	}
 
@@ -179,7 +193,7 @@ public class WorldController : ControllerBase
 	{
 		FieldMonsterRegenRequest request = ProtoUtil.Deserialize<FieldMonsterRegenRequest>(data);
 		long uid = long.Parse(User.FindFirst("user").Value);
-		UserInfoDao userInfoDao = await _db.Queryable<UserInfoDao>().SingleAsync((Expression<Func<UserInfoDao, bool>>)((UserInfoDao x) => x.OwnerIndex == uid));
+		UserInfoDao userInfoDao = await _db.Queryable<UserInfoDao>().FirstAsync((Expression<Func<UserInfoDao, bool>>)((UserInfoDao x) => x.OwnerIndex == uid));
 		FieldMonsterRegenResponse fieldMonsterRegenResponse = new FieldMonsterRegenResponse();
 		if (userInfoDao != null && userInfoDao.LastPlayPackId > 0 && userInfoDao.LastPlayPackId < 1010)
 		{

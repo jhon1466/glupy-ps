@@ -21,10 +21,13 @@ public class BatchController : ControllerBase
 
 	private readonly IBatchService _batchService;
 
-	public BatchController(ILogger<BatchController> logger, IBatchService batchService)
+	private readonly SqlSugar.ISqlSugarClient _db;
+
+	public BatchController(ILogger<BatchController> logger, IBatchService batchService, SqlSugar.ISqlSugarClient db)
 	{
 		_logger = logger;
 		_batchService = batchService;
+		_db = db;
 	}
 
 	[HttpPut]
@@ -55,6 +58,11 @@ public class BatchController : ControllerBase
 						{ "responseData", ResultUtil.Soften(item.path, result) }
 					});
 					num++;
+					if (result != null && result.errorType == 0 && long.TryParse(value, out long misUid))
+					{
+						string misName = GenericState.NameFromPath(item.path);
+						Bd2.Server.Common.Managers.MissionTracker.OnAction(_db, misUid, misName, GenericState.ParseRequest(misName, item.requestData));
+					}
 				}
 				else if (!_batchService.TryDispatch(item.path, item.requestData, value, out result))
 				{
@@ -69,6 +77,11 @@ public class BatchController : ControllerBase
 						{ "responseData", ResultUtil.Soften(item.path, result) }
 					});
 					num++;
+					if (result != null && result.errorType == 0 && long.TryParse(value, out long misUid))
+					{
+						string misName = GenericState.NameFromPath(item.path);
+						Bd2.Server.Common.Managers.MissionTracker.OnAction(_db, misUid, misName, GenericState.ParseRequest(misName, item.requestData));
+					}
 				}
 			}
 			catch (Exception exception)

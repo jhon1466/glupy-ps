@@ -190,7 +190,7 @@ public class GameCharService : IGameCharService
 		List<CharInfoDao> charInfoDaos = new List<CharInfoDao>();
 		foreach (CostumePotentialConnectInfo costumePotentialConnectInfo in req.CostumePotentialConnectInfo)
 		{
-			CharInfoDao charInfoDao = await _db.Queryable<CharInfoDao>().SingleAsync((Expression<Func<CharInfoDao, bool>>)((CharInfoDao x) => x.InvenIndex == costumePotentialConnectInfo.InvenIndex));
+			CharInfoDao charInfoDao = await _db.Queryable<CharInfoDao>().FirstAsync((Expression<Func<CharInfoDao, bool>>)((CharInfoDao x) => x.InvenIndex == costumePotentialConnectInfo.InvenIndex));
 			charInfoDao.ConnectPotentialCostume = costumePotentialConnectInfo.CostumeId;
 			await _db.Updateable<CharInfoDao>(charInfoDao).ExecuteCommandAsync();
 			charInfoDaos.Add(charInfoDao);
@@ -207,7 +207,7 @@ public class GameCharService : IGameCharService
 		{
 			return Fail();
 		}
-		CharAwakeInfoDao charAwakeInfoDao = await _db.Queryable<CharAwakeInfoDao>().SingleAsync((Expression<Func<CharAwakeInfoDao, bool>>)((CharAwakeInfoDao x) => x.OwnerIndex == long.Parse(uid) && x.UniqueCharId == charInfoDao.UniqueCharId));
+		CharAwakeInfoDao charAwakeInfoDao = await _db.Queryable<CharAwakeInfoDao>().FirstAsync((Expression<Func<CharAwakeInfoDao, bool>>)((CharAwakeInfoDao x) => x.OwnerIndex == long.Parse(uid) && x.UniqueCharId == charInfoDao.UniqueCharId));
 		bool isNew = charAwakeInfoDao == null;
 		if (isNew)
 		{
