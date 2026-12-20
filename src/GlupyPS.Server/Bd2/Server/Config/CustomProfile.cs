@@ -22,7 +22,7 @@ public class CustomProfile : Profile
 		((Profile)this).CreateMap<EquipmentOption, EquipOptionInfo>();
 		((Profile)this).CreateMap<CharInfoDao, CharDBInfo>();
 		((Profile)this).CreateMap<ItemInfoDao, ItemDBInfo>();
-		((Profile)this).CreateMap<ItemSpecialInfoDao, ItemDBInfo>();
+		((Profile)this).CreateMap<ItemSpecialInfoDao, ItemDBInfo>().ForMember((ItemDBInfo d) => d.InvenIndex, opt => opt.MapFrom((ItemSpecialInfoDao src) => src.Index + ItemSpecialInfoDao.InvenIndexOffset));
 		((Profile)this).CreateMap<UserInfoDao, UserDBInfo>();
 		((Profile)this).CreateMap<DeckInfoDao, DeckDBInfo>();
 		((Profile)this).CreateMap<FieldDeckInfoDao, FieldDeckDBInfo>();

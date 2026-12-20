@@ -439,7 +439,7 @@ public class GameInventoryMiscService : IGameInventoryMiscService, IBatchEndpoin
 				}).ExecuteReturnIdentity();
 				bundle.ItemInfo.Add(new ItemDBInfo
 				{
-					InvenIndex = idx,
+					InvenIndex = idx + ItemSpecialInfoDao.InvenIndexOffset,
 					Id = row.TicketId,
 					Type = 19,
 					Count = 1

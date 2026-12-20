@@ -237,6 +237,12 @@ public class GameUserService : IGameUserService, IBatchEndpointService
 			_logger.LogWarning("LoginUser: uid={} has no characters, creating default chars", uid);
 			await CreateDefaultChars(uid);
 		}
+		int fixedRefs = Bd2.Server.Common.Managers.CharRefFix.Clean(_db, userInfoDao.OwnerIndex)
+			+ Bd2.Server.Common.Managers.CharCostumeFix.EnsureAll(_db, userInfoDao.OwnerIndex);
+		if (fixedRefs > 0)
+		{
+			_logger.LogWarning("LoginUser: uid={} cleaned {} references to missing characters", uid, fixedRefs);
+		}
 		UserDBInfo userDBInfo = ((IMapperBase)_mapper).Map<UserDBInfo>((object)userInfoDao);
 		userDBInfo.UserKey = "abcdefghijkrstuv024680wxyzlmnopq";
 		Bd2.Server.Common.Managers.UserDbExtras.Fill(_db, userInfoDao.OwnerIndex, userDBInfo);

@@ -116,7 +116,7 @@ public class GlupyGmController : ControllerBase
 		CharTable? table = CharManager.GetCharData(dto.CharId);
 		if (table == null)
 			return BadRequest(new { code = 400, msg = $"Personaje {dto.CharId} no existe en los datos del juego" });
-		await _db.Insertable(new CharInfoDao
+		CharInfoDao added = new CharInfoDao
 		{
 			Uid = dto.OwnerIndex,
 			Id = dto.CharId,
@@ -127,11 +127,14 @@ public class GlupyGmController : ControllerBase
 			Exp = 0,
 			CostumeId = 0,
 			UseCostume = 0L,
-			ExpiryTime = 0L,
+			ExpiryTime = -32400000L,
 			ConnectPotentialCostume = 0,
 			UniqueCharId = table.UniqueCharId,
-			SolidarityReward = 0
-		}).ExecuteCommandAsync();
+			SolidarityReward = 1
+		};
+		added.InvenIndex = await _db.Insertable(added).ExecuteReturnBigIdentityAsync();
+		// Traje base: sin él, las escenas de la historia con este personaje no avanzan.
+		CharCostumeFix.Ensure(_db, added);
 		return Done($"Personaje {CharManager.GetDisplayName(table, "en")} añadido");
 	}
 

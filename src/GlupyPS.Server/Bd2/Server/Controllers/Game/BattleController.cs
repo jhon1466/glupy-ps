@@ -186,10 +186,9 @@ public class BattleController : ControllerBase
 		}
 		if (fieldObjectStateDao.IsRewardObtained == 1)
 		{
+			_logger.LogWarning("FieldObjectReward: already obtained uid={Uid} pack={Pack} group={Group} object={Object}", uid, fieldObjectRewardRequest.PackId, fieldObjectRewardRequest.FieldObjectGroupId, fieldObjectRewardRequest.FieldObjectId);
 			return ResultUtil.CreateResult(new FieldObjectRewardResponse());
 		}
-		fieldObjectStateDao.IsRewardObtained = 1;
-		_db.Storageable<FieldObjectStateDao>(fieldObjectStateDao).WhereColumns((Expression<Func<FieldObjectStateDao, object>>)((FieldObjectStateDao x) => new { x.Uid, x.PackId, x.GroupId, x.ObjectId })).ExecuteCommand();
 		FieldObjectRewardResponse fieldObjectRewardResponse = new FieldObjectRewardResponse();
 		fieldObjectRewardResponse.MonsterInfo = new MonsterDBInfo
 		{
@@ -198,7 +197,22 @@ public class BattleController : ControllerBase
 		RewardDBInfoBundle rewardDBInfoBundle = new RewardDBInfoBundle();
 		// Cofre de campo: su grupo (FieldRewardObjectGroupTable) apunta a un grupo de RewardGroupTable.
 		Dictionary<int, long> chest = PackRaw.Row(fieldObjectRewardRequest.PackId, "FieldRewardObjectGroupTable", fieldObjectRewardRequest.FieldObjectGroupId);
-		TableReward.Group(_db, uid, (int)PackRaw.Get(chest, 10), rewardDBInfoBundle);
+		if (chest == null)
+		{
+			// El cliente puede mandar el grupo vacío: se saca del propio objeto (FieldRewardObjectTable, campo 3).
+			Dictionary<int, long> obj = PackRaw.Row(fieldObjectRewardRequest.PackId, "FieldRewardObjectTable", fieldObjectRewardRequest.FieldObjectId);
+			int objGroup = (int)PackRaw.Get(obj, 3);
+			if (objGroup > 0) chest = PackRaw.Row(fieldObjectRewardRequest.PackId, "FieldRewardObjectGroupTable", objGroup);
+		}
+		int rewardGroupId = (int)PackRaw.Get(chest, 10);
+		TableReward.Group(_db, uid, rewardGroupId, rewardDBInfoBundle);
+		if (chest != null)
+		{
+			// Solo se marca como abierto si el cofre existe: si no, no se "gasta" sin dar nada.
+			fieldObjectStateDao.IsRewardObtained = 1;
+			_db.Storageable<FieldObjectStateDao>(fieldObjectStateDao).WhereColumns((Expression<Func<FieldObjectStateDao, object>>)((FieldObjectStateDao x) => new { x.Uid, x.PackId, x.GroupId, x.ObjectId })).ExecuteCommand();
+		}
+		_logger.LogInformation("FieldObjectReward: uid={Uid} pack={Pack} group={Group} object={Object} chestFound={Found} rewardGroup={RewardGroup} items={Items}", uid, fieldObjectRewardRequest.PackId, fieldObjectRewardRequest.FieldObjectGroupId, fieldObjectRewardRequest.FieldObjectId, chest != null, rewardGroupId, rewardDBInfoBundle.ViewItemInfo.Count);
 		fieldObjectRewardResponse.RewardInfoBundle = rewardDBInfoBundle;
 		return ResultUtil.CreateResult(fieldObjectRewardResponse);
 	}
