@@ -62,6 +62,7 @@ public class GameProgressInfoService : IGameProgressInfoService, IBatchEndpointS
 	{
 		long uidLong = long.Parse(uid);
 		AchievementInfoResponse achievementInfoResponse = new AchievementInfoResponse();
+		Bd2.Server.Common.Managers.AchievementProgress.Repair(_db, uidLong);
 		List<AchievementInfoDao> list = _db.Queryable<AchievementInfoDao>().Where((Expression<Func<AchievementInfoDao, bool>>)((AchievementInfoDao x) => x.Uid == uidLong)).ToList();
 		foreach (AchievementInfoDao item in list)
 		{
@@ -69,7 +70,8 @@ public class GameProgressInfoService : IGameProgressInfoService, IBatchEndpointS
 			{
 				GroupId = item.GroupId,
 				Value = item.Value,
-				MaxClearId = item.MaxClearId
+				MaxClearId = item.MaxClearId,
+				ContentsGroup = Bd2.Server.Common.Managers.AchievementProgress.ContentsGroup(item.GroupId)
 			});
 		}
 		return ResultUtil.CreateResult(achievementInfoResponse);
@@ -157,8 +159,16 @@ public class GameProgressInfoService : IGameProgressInfoService, IBatchEndpointS
 	public GameActionResult MissionInfo(string data, string uid)
 	{
 		long uidLong = long.Parse(uid);
-		Bd2.Server.Common.Managers.MissionTracker.Reset(_db, uidLong);
-		MissionInfoResponse missionInfoResponse = new MissionInfoResponse();
+		Bd2.Server.Common.Managers.MissionTracker.Connect(_db, uidLong);
+		MissionInfoResponse missionInfoResponse = new MissionInfoResponse
+		{
+			DailyMissionResetTime = ResetTimes.NextDaily(),
+			WeeklyMissionResetTime = ResetTimes.NextWeekly()
+		};
+		foreach (var s in Bd2.Server.Common.Managers.MissionTracker.ClaimedSections(_db, uidLong))
+		{
+			missionInfoResponse.MissionSectionRewardInfo.Add(new MissionSectionRewardDBInfo { GroupType = s.groupType, Id = s.id });
+		}
 		// Progreso por misión (GroupType, GroupId, Id). IsComplete = recompensa ya cobrada.
 		var claimed = _db.Queryable<MissionInfoDao>().Where(x => x.Uid == uidLong && x.IsReward == 1).ToList();
 		foreach (MissionProgressDao p in _db.Queryable<MissionProgressDao>().Where(x => x.Uid == uidLong).ToList())

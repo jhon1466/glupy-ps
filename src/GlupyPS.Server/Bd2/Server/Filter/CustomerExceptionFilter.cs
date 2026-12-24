@@ -18,6 +18,7 @@ public class CustomerExceptionFilter : IAsyncExceptionFilter, IFilterMetadata
 
 	public Task OnExceptionAsync(ExceptionContext context)
 	{
+		context.HttpContext.Items[ResultUtil.FailedItem] = true;
 		if (!context.ExceptionHandled)
 		{
 			context.Result = new ContentResult

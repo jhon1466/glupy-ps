@@ -6,7 +6,9 @@ namespace Bd2.Server.iServices.Game;
 
 public interface IGameGachaService
 {
-	Task<GameActionResult> GachaInfo();
+	Task<GameActionResult> GachaInfo(string uid);
 
 	Task<GameActionResult> GachaBuy(GachaBuyRequest request, string uid);
+
+	Task<GameActionResult> GachaMultiBuy(GachaMultiBuyRequest request, string uid);
 }

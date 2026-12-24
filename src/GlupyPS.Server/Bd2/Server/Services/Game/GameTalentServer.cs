@@ -135,7 +135,6 @@ public class GameTalentServer : IGameTalentServer
 		ch.TalentLevel++;
 		_db.Updateable(ch).ExecuteCommand();
 		TalentSkillUpgradeResponse r = new TalentSkillUpgradeResponse();
-		r.ItemInfo.AddRange(paid.Changed);
 		return ResultUtil.CreateResult(r);
 	}
 

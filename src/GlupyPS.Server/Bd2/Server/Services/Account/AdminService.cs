@@ -136,7 +136,9 @@ public class AdminService : IAdminService
 
 	public async Task<Dictionary<string, object>> UpdatePlayer(UpdatePlayerDto dto)
 	{
-		if (await _db.Queryable<UserInfoDao>().Where((Expression<Func<UserInfoDao, bool>>)((UserInfoDao x) => x.OwnerIndex == dto.ownerIndex)).FirstAsync() == null)
+		// Se edita la fila que ya existe: guardar una nueva borraría el resto de los datos.
+		UserInfoDao userInfoDao = await _db.Queryable<UserInfoDao>().Where((Expression<Func<UserInfoDao, bool>>)((UserInfoDao x) => x.OwnerIndex == dto.ownerIndex)).FirstAsync();
+		if (userInfoDao == null)
 		{
 			return new Dictionary<string, object>
 			{
@@ -144,10 +146,6 @@ public class AdminService : IAdminService
 				{ "msg", "Jugador no encontrado" }
 			};
 		}
-		UserInfoDao userInfoDao = new UserInfoDao
-		{
-			OwnerIndex = dto.ownerIndex
-		};
 		if (dto.gold.HasValue)
 		{
 			userInfoDao.Gold = dto.gold.Value;
@@ -172,7 +170,7 @@ public class AdminService : IAdminService
 		{
 			userInfoDao.BlockReason = dto.blockReason.Value;
 		}
-		await _db.Updateable<UserInfoDao>(userInfoDao).Where((Expression<Func<UserInfoDao, bool>>)((UserInfoDao x) => x.OwnerIndex == dto.ownerIndex)).ExecuteCommandAsync();
+		await _db.Updateable<UserInfoDao>(userInfoDao).ExecuteCommandAsync();
 		return new Dictionary<string, object>
 		{
 			{ "code", 200 },
@@ -182,7 +180,9 @@ public class AdminService : IAdminService
 
 	public async Task<Dictionary<string, object>> UpdateChar(UpdateCharDto dto)
 	{
-		if (await _db.Queryable<CharInfoDao>().Where((Expression<Func<CharInfoDao, bool>>)((CharInfoDao x) => x.InvenIndex == dto.invenIndex)).FirstAsync() == null)
+		// Se edita la fila que ya existe: guardar una nueva borraría su dueño, su identidad y su traje.
+		CharInfoDao charInfoDao = await _db.Queryable<CharInfoDao>().Where((Expression<Func<CharInfoDao, bool>>)((CharInfoDao x) => x.InvenIndex == dto.invenIndex)).FirstAsync();
+		if (charInfoDao == null)
 		{
 			return new Dictionary<string, object>
 			{
@@ -190,10 +190,6 @@ public class AdminService : IAdminService
 				{ "msg", "Personaje no encontrado" }
 			};
 		}
-		CharInfoDao charInfoDao = new CharInfoDao
-		{
-			InvenIndex = dto.invenIndex
-		};
 		if (dto.level.HasValue)
 		{
 			charInfoDao.Level = dto.level.Value;
@@ -206,7 +202,7 @@ public class AdminService : IAdminService
 		{
 			charInfoDao.TalentLevel = dto.talentLevel.Value;
 		}
-		await _db.Updateable<CharInfoDao>(charInfoDao).Where((Expression<Func<CharInfoDao, bool>>)((CharInfoDao x) => x.InvenIndex == dto.invenIndex)).ExecuteCommandAsync();
+		await _db.Updateable<CharInfoDao>(charInfoDao).UpdateColumns(x => new { x.Level, x.Hp, x.TalentLevel }).ExecuteCommandAsync();
 		return new Dictionary<string, object>
 		{
 			{ "code", 200 },

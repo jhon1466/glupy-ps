@@ -79,6 +79,10 @@ public class ActionService : IActionService
 	public ItemDBInfo SendItemToBag(int itemId, int type, int count, string uid)
 	{
 		_logger.LogWarning("发送道具 {} {} {}", type, itemId, count);
+		if (type == (int)ItemType.CookingRecipe)
+		{
+			return Bd2.Server.Common.Managers.InventoryOps.Grant(_db, long.Parse(uid), type, itemId, count);
+		}
 		InventoryItemResolution inventoryItemResolution = InventoryItemResolver.Resolve(type, itemId);
 		if (!inventoryItemResolution.IsValid || inventoryItemResolution.Category == InventoryItemCategory.BossCostume || (type == 11 && inventoryItemResolution.Category != InventoryItemCategory.PlayerCostume))
 		{

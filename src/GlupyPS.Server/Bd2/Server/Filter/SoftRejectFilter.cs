@@ -13,7 +13,10 @@ public class SoftRejectFilter : IResultFilter
 		string path = context.HttpContext.Request.Path.Value ?? "";
 		if (!path.StartsWith("/Game/") || path.EndsWith("/BatchRequest")) return;
 		if (context.Result is ObjectResult o && o.Value is GameActionResult r && r.errorType != 0)
+		{
+			context.HttpContext.Items[ResultUtil.FailedItem] = true;
 			o.Value = ResultUtil.Soften(path, r);
+		}
 	}
 
 	public void OnResultExecuted(ResultExecutedContext context)

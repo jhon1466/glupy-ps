@@ -413,7 +413,10 @@ public class GameMonsterHuntService : IGameMonsterHuntService, IBatchEndpointSer
 			: PresetDBInfo.Parser.ParseFrom(Convert.FromBase64String(row.DataBase64));
 
 		MonsterHuntPresetUseResponse res = new MonsterHuntPresetUseResponse();
-		foreach (var grp in preset.DeckInfo.GroupBy(d => d.Team))
+		List<PresetDeckDBInfo> used = Bd2.Server.Common.Managers.PresetApply.Apply(_db, self, preset.DeckInfo, res.CharEquipInfo);
+		if (used.Count == 0) return ResultUtil.CreateErrorResult(-1);
+		foreach (PresetDeckDBInfo d in used) res.CharInfo.Add(GameEquipExtraService.GetCharDb(_db, self, d.DeckBaseInfo.CharInvenIndex));
+		foreach (var grp in used.GroupBy(d => d.Team))
 		{
 			MonsterHuntDeckDBInfo mhDeck = new MonsterHuntDeckDBInfo { Team = grp.Key };
 			foreach (PresetDeckDBInfo pd in grp)

@@ -566,6 +566,18 @@ export default function GMApp() {
     return q ? items().filter((i) => i.name.toLowerCase().includes(q) || String(i.id).includes(q)) : items();
   });
 
+  async function removeInventory(itemRows: Item[], equipRows: Equip[]) {
+    const id = requirePlayer();
+    if (id === null) return;
+    const total = itemRows.length + equipRows.length;
+    if (!total) return;
+    const question = total === 1
+      ? tr('¿Eliminar {name}?', { name: (itemRows[0] ?? equipRows[0]).name })
+      : tr('¿Quitar los {n} que se muestran? Se guarda un respaldo antes. Se conservan el equipo puesto o bloqueado y los objetos que el juego no deja tirar.', { n: total });
+    if (!window.confirm(question)) return;
+    await act('/api/glupy/inventory/remove', { uid: id, items: itemRows.map((i) => i.invenIndex), equips: equipRows.map((e) => e.invenIndex) }, loadInventory);
+  }
+
   // ───────── characters ─────────
 
   const filteredChars = createMemo(() => {
@@ -1352,7 +1364,10 @@ export default function GMApp() {
 
                         <div class="grid grid-cols-2 gap-4">
                           <div>
-                            <div class="mb-2 text-[10px] font-bold uppercase tracking-[.16em] text-ice-500">{tr('Equipo')} ({filteredEquips().length})</div>
+                            <div class="mb-2 flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-[.16em] text-ice-500">
+                              <span>{tr('Equipo')} ({filteredEquips().length})</span>
+                              <button class="danger-button" disabled={busy() || filteredEquips().length === 0} onClick={() => removeInventory([], filteredEquips())}><Trash2 size={12} /> {tr('Quitar los mostrados')}</button>
+                            </div>
                             <div class="max-h-[420px] overflow-y-auto pr-1">
                               <For each={filteredEquips()} fallback={<div class="empty-state">{tr('Sin equipo')}</div>}>
                                 {(e) => (
@@ -1360,13 +1375,17 @@ export default function GMApp() {
                                     <GameIcon sprite={e.icon} fallback="EQ" size={42} />
                                     <div class="grow"><div class="title">{e.name}</div><div class="meta">ID {e.id} · {tr('ranura')} {e.slotType}{e.useChar ? ` · ${tr('equipado')}` : ''}</div></div>
                                     <span class="font-mono text-[11px] font-bold text-gold-300">+{e.level}</span>
+                                    <button class="danger-button" title={tr('Quitar')} aria-label={tr('Quitar')} disabled={busy() || !!e.useChar} onClick={() => removeInventory([], [e])}><Trash2 size={12} /></button>
                                   </div>
                                 )}
                               </For>
                             </div>
                           </div>
                           <div>
-                            <div class="mb-2 text-[10px] font-bold uppercase tracking-[.16em] text-ice-500">{tr('Objetos')} ({filteredItems().length})</div>
+                            <div class="mb-2 flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-[.16em] text-ice-500">
+                              <span>{tr('Objetos')} ({filteredItems().length})</span>
+                              <button class="danger-button" disabled={busy() || filteredItems().length === 0} onClick={() => removeInventory(filteredItems(), [])}><Trash2 size={12} /> {tr('Quitar los mostrados')}</button>
+                            </div>
                             <div class="max-h-[420px] overflow-y-auto pr-1">
                               <For each={filteredItems()} fallback={<div class="empty-state">{tr('Sin objetos')}</div>}>
                                 {(i) => (
@@ -1374,6 +1393,7 @@ export default function GMApp() {
                                     <GameIcon sprite={i.icon} fallback={`T${i.type}`} size={42} />
                                     <div class="grow"><div class="title">{i.name}</div><div class="meta">{tr('Tipo')} {i.type} · ID {i.id}</div></div>
                                     <span class="font-mono text-[11px] font-bold text-gold-300">×{fmt(i.count)}</span>
+                                    <button class="danger-button" title={tr('Quitar')} aria-label={tr('Quitar')} disabled={busy()} onClick={() => removeInventory([i], [])}><Trash2 size={12} /></button>
                                   </div>
                                 )}
                               </For>

@@ -154,8 +154,19 @@ public class GameWorldQuestService : IGameWorldQuestService, IBatchEndpointServi
 		int granted = 0;
 		foreach (FieldObjectBaseInfo o in req.FieldObjectInfo)
 		{
-			Dictionary<int, long> grp = PackRaw.Row(req.PackId, "FieldRewardObjectGroupTable", o.GroupId);
-			if (grp == null || !ClaimOnce(self, $"fobj:{req.PackId}:{o.GroupId}:{o.Id}")) continue;
+			Dictionary<int, long> grp = FieldBuffs.ObjectGroup(req.PackId, o.GroupId, o.Id);
+			if (grp == null || FieldBuffs.IsReusable(req.PackId, o.GroupId, o.Id)) continue;
+			// Mismo registro que al abrirlo a mano: así no se cobra dos veces y al volver a entrar sale ya recogido.
+			FieldObjectStateDao state = _db.Queryable<FieldObjectStateDao>().First(x => x.Uid == self && x.PackId == req.PackId && x.GroupId == o.GroupId && x.ObjectId == o.Id);
+			if (state?.IsRewardObtained == 1) continue;
+			bool first = ClaimOnce(self, $"fobj:{req.PackId}:{o.GroupId}:{o.Id}");
+			if (state == null) _db.Insertable(new FieldObjectStateDao { Uid = self, PackId = req.PackId, GroupId = o.GroupId, ObjectId = o.Id, IsRewardObtained = 1 }).ExecuteCommand();
+			else
+			{
+				state.IsRewardObtained = 1;
+				_db.Updateable(state).UpdateColumns(x => new { x.IsRewardObtained }).ExecuteCommand();
+			}
+			if (!first) continue;
 			TableReward.Group(_db, self, (int)PackRaw.Get(grp, 10), bundle);
 			granted++;
 		}
@@ -180,6 +191,10 @@ public class GameWorldQuestService : IGameWorldQuestService, IBatchEndpointServi
 		foreach (OverwhelmMonsterInfo m in req.MonsterInfo)
 			GiveFieldMonster(self, pack, m.MonsterId, bundle);
 		OverwhelmResponse res = new OverwhelmResponse { RewardBundle = bundle };
+		// Vencer sin combatir da la misma experiencia que el combate, al equipo de la formación.
+		int exp = req.MonsterInfo.Sum(m => BattleDeckManager.GetBattleDeckTable(pack, m.BattleDeck)?.Exp ?? 0);
+		List<long> team = _db.Queryable<DeckInfoDao>().Where(x => x.Uid == self).Select(x => x.CharInvenIndex).ToList();
+		res.CharInfo.AddRange(CharExp.Add(_db, self, team, exp).Select(GameCharExtraService.ToCharDb));
 		foreach (OverwhelmMonsterInfo m in req.MonsterInfo)
 		{
 			res.MonsterInfo.Add(new MonsterDBInfo
@@ -460,12 +475,8 @@ public class GameWorldQuestService : IGameWorldQuestService, IBatchEndpointServi
 	// Recompensa de un monstruo de campo según FieldMonsterTable de su mapa.
 	private void GiveFieldMonster(long uid, int packId, int monsterId, RewardDBInfoBundle bundle)
 	{
-		if (packId == 0) return;
-		List<Bd2.Server.Common.Proto.Design.pack.FieldMonsterTable> mons;
-		try { mons = DesignDbHelper.LoadFromPack(packId, "FieldMonsterTable", Bd2.Server.Common.Proto.Design.pack.FieldMonsterTable.Parser); }
-		catch { return; }
-		var m = mons.FirstOrDefault(x => x.Id == monsterId);
-		if (m != null) TableReward.Give(_db, uid, m.RewardType, m.RewardId, m.RewardCount, bundle);
+		var m = PackRaw.FieldMonsterReward(packId, monsterId);
+		if (m.type != 0) TableReward.Give(_db, uid, m.type, m.id, m.count, bundle);
 	}
 
 	// Batalla rápida: la recompensa del mazo de batalla (BattleDeckTable) del mapa, por cada batalla.

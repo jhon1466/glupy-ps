@@ -19,7 +19,6 @@ public interface IGameShopGachaService : IBatchEndpointService
 	GameActionResult CustomPackageSelectionInfo(string data, string uid);
 	GameActionResult CustomPackageSelectionSave(string data, string uid);
 	GameActionResult GachaLog(string data, string uid);
-	GameActionResult GachaMultiBuy(string data, string uid);
 	GameActionResult GachaBuyPreview(string data, string uid);
 	GameActionResult GachaBuyPreviewLock(string data, string uid);
 	GameActionResult GachaPointExchange(string data, string uid);

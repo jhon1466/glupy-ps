@@ -416,6 +416,8 @@ const T: Record<string, [string, string, string]> = {
   '¿Aplicar «{label}» a la cuenta #{id}? Se crea un respaldo automático antes.': ['Apply "{label}" to account #{id}? An automatic backup will be created first.', '', ''],
   '¿Eliminar la cuenta GM "{u}"?': ['Delete GM account "{u}"?', '', ''],
   '¿Eliminar permanentemente al jugador #{id}? No se puede deshacer.': ['Permanently delete player #{id}? This cannot be undone.', '', ''],
+  'Quitar los mostrados': ['Remove shown', '', ''],
+  '¿Quitar los {n} que se muestran? Se guarda un respaldo antes. Se conservan el equipo puesto o bloqueado y los objetos que el juego no deja tirar.': ['Remove the {n} shown? A backup is saved first. Equipped or locked gear and items the game does not let you discard are kept.', '', ''],
   '¿Eliminar {name}?': ['Delete {name}?', '', ''],
   '¿Quitar a {name} de la cuenta?': ['Remove {name} from the account?', '', ''],
   '¿Reiniciar el pack {id}? Se borra su progreso.': ['Reset pack {id}? Its progress will be erased.', '', ''],

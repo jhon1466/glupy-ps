@@ -15,12 +15,17 @@ public static class InventoryOps
 	public const int FreeJewelry = 3;
 	public const int Gold = 4;
 	public const int EvilCastleCoin = 18;
+	public const int Catalyst = 12;
+	public const int Mileage = 20;
+	public const int HopePowder = 22;
+	public const int Recipe = 7;
 
 	public class SpendResult
 	{
 		public bool Ok;
 		public string Error = "";
-		public List<ItemDBInfo> Changed = new List<ItemDBInfo>();
+		// Cantidades gastadas. El juego ya resta los costes por su cuenta: solo sirve para ConsumeItemInfo, nunca como premio.
+		public List<ItemDBInfo> Spent = new List<ItemDBInfo>();
 	}
 
 	private static long Now()
@@ -41,6 +46,12 @@ public static class InventoryOps
 			return user?.Gold ?? 0;
 		case EvilCastleCoin:
 			return user?.EvilCastleCoin ?? 0;
+		case Catalyst:
+			return user?.Catalyst ?? 0;
+		case Mileage:
+			return user?.Mileage ?? 0;
+		case HopePowder:
+			return user?.HopePowder ?? 0;
 		default:
 		{
 			long a = db.Queryable<ItemInfoDao>().Where(x => x.Uid == uid && x.Type == type && x.Id == id).Sum(x => x.Count);
@@ -70,7 +81,7 @@ public static class InventoryOps
 		case Jewelry:
 			user.Jewelry -= count;
 			db.Updateable(user).UpdateColumns(x => new { x.Jewelry }).ExecuteCommand();
-			result.Changed.Add(new ItemDBInfo { Type = Jewelry, Count = (int)Math.Min(int.MaxValue, user.Jewelry) });
+			result.Spent.Add(new ItemDBInfo { Type = Jewelry, Count = (int)count });
 			break;
 		case FreeJewelry:
 		{
@@ -78,19 +89,25 @@ public static class InventoryOps
 			user.FreeJewelry -= fromFree;
 			user.Jewelry -= count - fromFree;
 			db.Updateable(user).UpdateColumns(x => new { x.FreeJewelry, x.Jewelry }).ExecuteCommand();
-			result.Changed.Add(new ItemDBInfo { Type = FreeJewelry, Count = (int)Math.Min(int.MaxValue, user.FreeJewelry) });
-			result.Changed.Add(new ItemDBInfo { Type = Jewelry, Count = (int)Math.Min(int.MaxValue, user.Jewelry) });
+			if (fromFree > 0) result.Spent.Add(new ItemDBInfo { Type = FreeJewelry, Count = (int)fromFree });
+			if (count > fromFree) result.Spent.Add(new ItemDBInfo { Type = Jewelry, Count = (int)(count - fromFree) });
 			break;
 		}
 		case Gold:
 			user.Gold -= count;
 			db.Updateable(user).UpdateColumns(x => new { x.Gold }).ExecuteCommand();
-			result.Changed.Add(new ItemDBInfo { Type = Gold, Count = (int)Math.Min(int.MaxValue, user.Gold) });
+			result.Spent.Add(new ItemDBInfo { Type = Gold, Count = (int)count });
 			break;
 		case EvilCastleCoin:
 			user.EvilCastleCoin -= (int)count;
 			db.Updateable(user).UpdateColumns(x => new { x.EvilCastleCoin }).ExecuteCommand();
-			result.Changed.Add(new ItemDBInfo { Type = EvilCastleCoin, Count = user.EvilCastleCoin });
+			result.Spent.Add(new ItemDBInfo { Type = EvilCastleCoin, Count = (int)count });
+			break;
+		case Catalyst:
+		case Mileage:
+		case HopePowder:
+			AddCurrency(db, user, type, -count);
+			result.Spent.Add(new ItemDBInfo { Type = type, Count = (int)count });
 			break;
 		default:
 		{
@@ -105,7 +122,7 @@ public static class InventoryOps
 				row.Count -= take;
 				left -= take;
 				db.Updateable(row).UpdateColumns(x => new { x.Count }).ExecuteCommand();
-				result.Changed.Add(ToDb(row));
+				result.Spent.Add(ToDb(row, take));
 			}
 			foreach (ItemSpecialInfoDao row in db.Queryable<ItemSpecialInfoDao>().Where(x => x.Uid == uid && x.Type == type && x.Id == id).ToList())
 			{
@@ -117,7 +134,7 @@ public static class InventoryOps
 				row.Count -= take;
 				left -= take;
 				db.Updateable(row).UpdateColumns(x => new { x.Count }).ExecuteCommand();
-				result.Changed.Add(new ItemDBInfo { InvenIndex = row.Index, Id = row.Id, Type = row.Type, Count = row.Count });
+				result.Spent.Add(new ItemDBInfo { InvenIndex = row.Index, Id = row.Id, Type = row.Type, Count = take });
 			}
 			break;
 		}
@@ -126,20 +143,39 @@ public static class InventoryOps
 		return result;
 	}
 
+	// Monedas con columna propia en UserInfo: es de donde las lee el juego.
+	private static ItemDBInfo AddCurrency(ISqlSugarClient db, UserInfoDao user, int type, long count)
+	{
+		if (type == Catalyst) user.Catalyst += count;
+		else if (type == Mileage) user.Mileage += (int)count;
+		else user.HopePowder += (int)count;
+		db.Updateable(user).UpdateColumns(x => new { x.Catalyst, x.Mileage, x.HopePowder }).ExecuteCommand();
+		return new ItemDBInfo { Type = type, Count = (int)count };
+	}
+
 	// Entrega un objeto. Monedas en UserInfo; el resto se apila en ItemInfo (mismo Id y Type).
-	// Devuelve el estado final del objeto (cantidad total), como espera el cliente en ItemInfo.
+	// Devuelve lo entregado, no el total: el juego suma a su inventario la cantidad que recibe.
 	public static ItemDBInfo Grant(ISqlSugarClient db, long uid, int type, int id, int count)
 	{
 		if (count <= 0)
 		{
 			return null;
 		}
+		if (type == Recipe)
+		{
+			CookingLogic.Learn(db, uid, id);
+			return new ItemDBInfo { Type = type, Id = id, Count = 1 };
+		}
+		if (type == Catalyst || type == Mileage || type == HopePowder)
+		{
+			return AddCurrency(db, db.Queryable<UserInfoDao>().First(x => x.OwnerIndex == uid), type, count);
+		}
 		if (type == EvilCastleCoin)
 		{
 			UserInfoDao u = db.Queryable<UserInfoDao>().First(x => x.OwnerIndex == uid);
 			u.EvilCastleCoin += count;
 			db.Updateable(u).UpdateColumns(x => new { x.EvilCastleCoin }).ExecuteCommand();
-			return new ItemDBInfo { Type = type, Count = u.EvilCastleCoin };
+			return new ItemDBInfo { Type = type, Count = count };
 		}
 		switch (type)
 		{
@@ -161,8 +197,7 @@ public static class InventoryOps
 				user.Gold += count;
 			}
 			db.Updateable(user).UpdateColumns(x => new { x.Jewelry, x.FreeJewelry, x.Gold }).ExecuteCommand();
-			long total = (type == Jewelry) ? user.Jewelry : ((type == FreeJewelry) ? user.FreeJewelry : user.Gold);
-			return new ItemDBInfo { Type = type, Count = (int)Math.Min(int.MaxValue, total) };
+			return new ItemDBInfo { Type = type, Count = count };
 		}
 		}
 		ItemInfoDao row = db.Queryable<ItemInfoDao>().First(x => x.Uid == uid && x.Type == type && x.Id == id);
@@ -176,7 +211,7 @@ public static class InventoryOps
 			row.Count += count;
 			db.Updateable(row).UpdateColumns(x => new { x.Count }).ExecuteCommand();
 		}
-		return ToDb(row);
+		return ToDb(row, count);
 	}
 
 	// Entrega cualquier recompensa de tabla al paquete: trajes (11) como traje de su personaje, el resto como objeto.
@@ -213,14 +248,15 @@ public static class InventoryOps
 			|| db.Queryable<ItemSpecialInfoDao>().Any(x => x.Uid == uid && x.Type == type && x.Id == id && x.Count > 0);
 	}
 
-	public static ItemDBInfo ToDb(ItemInfoDao row)
+	// count: cantidad ganada o gastada en vez del total guardado.
+	public static ItemDBInfo ToDb(ItemInfoDao row, int? count = null)
 	{
 		return new ItemDBInfo
 		{
 			InvenIndex = row.InvenIndex,
 			Id = row.Id,
 			Type = row.Type,
-			Count = row.Count,
+			Count = count ?? row.Count,
 			KeepFlag = row.KeepFlag,
 			TimeValue = row.TimeValue,
 			ExpiryTime = row.ExpiryTime,
@@ -246,7 +282,7 @@ public static class InventoryOps
 		}
 		foreach ((int t, int id, long n) in merged)
 		{
-			result.Changed.AddRange(Spend(db, uid, t, id, n).Changed);
+			result.Spent.AddRange(Spend(db, uid, t, id, n).Spent);
 		}
 		result.Ok = true;
 		return result;

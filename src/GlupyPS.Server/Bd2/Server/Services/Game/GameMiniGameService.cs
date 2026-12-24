@@ -174,7 +174,6 @@ public class GameMiniGameService : IGameMiniGameService, IBatchEndpointService
 		InventoryOps.SpendResult r = InventoryOps.Spend(_db, uid, type, id, count);
 		if (r.Ok)
 		{
-			bundle?.ItemInfo.AddRange(r.Changed);
 		}
 		return r.Ok;
 	}

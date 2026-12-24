@@ -34,7 +34,7 @@ public class GameCharExtraService : IGameCharExtraService, IBatchEndpointService
 		return parser.ParseFrom(Convert.FromBase64String(AesUtils.AesDecryptOrRaw(data ?? "")));
 	}
 
-	private static CharDBInfo ToCharDb(CharInfoDao c)
+	internal static CharDBInfo ToCharDb(CharInfoDao c)
 	{
 		return new CharDBInfo
 		{
@@ -112,7 +112,6 @@ public class GameCharExtraService : IGameCharExtraService, IBatchEndpointService
 		{
 			InventoryOps.SpendResult sr = InventoryOps.Spend(_db, uid, kv.Key.type, kv.Key.id, kv.Value);
 			if (!sr.Ok) return false;
-			bundle?.ItemInfo.AddRange(sr.Changed);
 		}
 		return true;
 	}
@@ -165,9 +164,7 @@ public class GameCharExtraService : IGameCharExtraService, IBatchEndpointService
 		List<CharInfoDao> deadChars = _db.Queryable<CharInfoDao>().Where(x => x.Uid == self && deckCharIds.Contains(x.InvenIndex) && x.Hp <= 0).ToList();
 		foreach (CharInfoDao ch in deadChars)
 		{
-			D.CharTable? table = CharManager.GetCharData(ch.Id);
-			ch.Hp = (long)Math.Max(1000, (table?.HealthValue ?? 1000) * Math.Max(1, ch.Level));
-			_db.Updateable(ch).UpdateColumns(x => new { x.Hp }).ExecuteCommand();
+			CharHp.Fill(_db, ch);
 			res.RevivedCharInvenIndex.Add(ch.InvenIndex);
 			res.ReviveCharInfo.Add(ToCharDb(ch));
 		}
@@ -255,7 +252,6 @@ public class GameCharExtraService : IGameCharExtraService, IBatchEndpointService
 		if (!paid.Ok) return ResultUtil.CreateErrorResult(-1);
 
 		int startId = ch.Id, startLevel = ch.Level;
-		double hpGain = 0;
 		for (int guard = 0; guard < 20; guard++)
 		{
 			D.CharTable table = CharManager.GetCharData(ch.Id);
@@ -266,7 +262,6 @@ public class GameCharExtraService : IGameCharExtraService, IBatchEndpointService
 				D.CharLevelTable lv = levels.FirstOrDefault(x => x.GroupId == g.CharLevelGroupId && x.Id == ch.Level);
 				if (lv == null || lv.LevelupExp <= 0 || pool < lv.LevelupExp) break;
 				pool -= lv.LevelupExp;
-				hpGain += lv.Health;
 				ch.Level++;
 			}
 			if (ch.Level < g.MaxLevel || table.NextCharId <= 0) break;
@@ -291,7 +286,6 @@ public class GameCharExtraService : IGameCharExtraService, IBatchEndpointService
 		D.CharTable endTable = CharManager.GetCharData(ch.Id);
 		D.CharGrowthTable endGrowth = endTable == null ? null : growths.FirstOrDefault(x => x.Id == endTable.CharGrowthId);
 		RewardDBInfoBundle bundle = new RewardDBInfoBundle();
-		bundle.ItemInfo.AddRange(paid.Changed);
 		bool atMax = endGrowth != null && ch.Level >= endGrowth.MaxLevel;
 		ch.Exp = atMax ? 0 : (int)Math.Min(int.MaxValue, pool);
 		if (atMax && pool > 0)
@@ -305,7 +299,7 @@ public class GameCharExtraService : IGameCharExtraService, IBatchEndpointService
 				bundle.ItemInfo.Add(InventoryOps.Grant(_db, self, 8, slime.Id, (int)n));
 			}
 		}
-		ch.Hp += (long)Math.Round(hpGain * 8.0);
+		ch.Hp = CharHp.Max(_db, ch);
 		_db.Updateable(ch).ExecuteCommand();
 		return ResultUtil.CreateResult(new CharGrowthResponse { CharInfo = ToCharDb(ch), RewardInfoBundle = bundle });
 	}
@@ -332,9 +326,7 @@ public class GameCharExtraService : IGameCharExtraService, IBatchEndpointService
 		{
 			CharInfoDao ch = _db.Queryable<CharInfoDao>().First(x => x.Uid == self && x.InvenIndex == cid);
 			if (ch == null) continue;
-			D.CharTable? table = CharManager.GetCharData(ch.Id);
-			ch.Hp = (long)Math.Max(1000, (table?.HealthValue ?? 1000) * Math.Max(1, ch.Level));
-			_db.Updateable(ch).UpdateColumns(x => new { x.Hp }).ExecuteCommand();
+			CharHp.Fill(_db, ch);
 			res.CharInfo.Add(ToCharDb(ch));
 		}
 		return ResultUtil.CreateResult(res);
@@ -514,10 +506,10 @@ public class GameCharExtraService : IGameCharExtraService, IBatchEndpointService
 					Id = table.Id,
 					UniqueCharId = table.UniqueCharId,
 					Level = 1,
-					Hp = (long)Math.Max(1000, table.HealthValue),
 					TalentLevel = 1
 				};
 				created.InvenIndex = _db.Insertable(created).ExecuteReturnIdentity();
+				CharHp.Fill(_db, created);
 				bundle.CharInfo.Add(ToCharDb(created));
 			}
 			else
@@ -844,7 +836,7 @@ public class GameCharExtraService : IGameCharExtraService, IBatchEndpointService
 		int monsterId = req.CostumeSettingInfo.MonsterId;
 
 		_db.Deleteable<DeckCostumeSettingInfoDao>()
-			.Where(x => x.Uid == self && x.CharInvenIndex == charIdx && (x.BattleMode == mode || x.BattleMode == null))
+			.Where(x => x.Uid == self && x.CharInvenIndex == charIdx && ((x.BattleMode == mode && x.MonsterId == monsterId) || x.BattleMode == null))
 			.ExecuteCommand();
 
 		int seq = 0;

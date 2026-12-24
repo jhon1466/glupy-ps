@@ -102,12 +102,7 @@ public class GameBattleExtraService : IGameBattleExtraService, IBatchEndpointSer
 		};
 		foreach (CharDBInfo ch in req.CharInfo)
 		{
-			CharInfoDao dao = _db.Queryable<CharInfoDao>().First(x => x.Uid == self && x.InvenIndex == ch.InvenIndex);
-			if (dao != null)
-			{
-				dao.Hp = ch.Hp;
-				_db.Updateable(dao).UpdateColumns(x => new { x.Hp }).ExecuteCommand();
-			}
+			Bd2.Server.Common.Managers.CharHp.Save(_db, self, ch.InvenIndex, ch.Hp);
 			res.CharInfo.Add(ch);
 		}
 		return ResultUtil.CreateResult(res);

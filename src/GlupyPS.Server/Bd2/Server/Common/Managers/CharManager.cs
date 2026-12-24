@@ -55,11 +55,9 @@ public class CharManager
 			select x).ToList();
 		int num = cha.Level;
 		int num2 = exp + cha.Exp;
-		double num3 = 0.0;
 		while (num2 >= list[num - 1].LevelupExp)
 		{
 			num2 -= list[num - 1].LevelupExp;
-			num3 += list[num - 1].Health;
 			num++;
 			if (num >= list.Count)
 			{
@@ -68,7 +66,6 @@ public class CharManager
 				break;
 			}
 		}
-		cha.Hp += (int)Math.Round(num3 * 8.0);
 		cha.Level = num;
 		cha.Exp = num2;
 		return cha;

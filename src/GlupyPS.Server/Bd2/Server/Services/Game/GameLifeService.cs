@@ -269,7 +269,6 @@ public class GameLifeService : IGameLifeService, IBatchEndpointService
 		foreach (KeyValuePair<(int type, int id), long> c in cost)
 		{
 			InventoryOps.SpendResult r = InventoryOps.Spend(_db, uid, c.Key.type, c.Key.id, c.Value);
-			bundle?.ItemInfo.AddRange(r.Changed);
 		}
 	}
 
@@ -821,10 +820,10 @@ public class GameLifeService : IGameLifeService, IBatchEndpointService
 		return ResultUtil.CreateResult(resp);
 	}
 
-	// Deja en ItemInfo solo el último estado de cada objeto y agrupa lo mostrado.
+	// Junta en una línea las cantidades del mismo objeto.
 	private static void Compact(RewardDBInfoBundle bundle)
 	{
-		List<ItemDBInfo> items = bundle.ItemInfo.GroupBy(i => (i.Type, i.Id, i.InvenIndex)).Select(g => g.Last()).ToList();
+		List<ItemDBInfo> items = bundle.ItemInfo.GroupBy(i => (i.Type, i.Id, i.InvenIndex)).Select(g => { ItemDBInfo x = g.First().Clone(); x.Count = g.Sum(i => i.Count); return x; }).ToList();
 		bundle.ItemInfo.Clear();
 		bundle.ItemInfo.AddRange(items);
 		List<ItemDBInfo> view = bundle.ViewItemInfo.GroupBy(i => (i.Type, i.Id)).Select(g => new ItemDBInfo { Type = g.Key.Type, Id = g.Key.Id, Count = g.Sum(x => x.Count) }).ToList();
@@ -1104,7 +1103,6 @@ public class GameLifeService : IGameLifeService, IBatchEndpointService
 			return Error();
 		}
 		RewardDBInfoBundle bundle = new RewardDBInfoBundle();
-		bundle.ItemInfo.AddRange(spent.Changed);
 		Give(c, row.ItemType, row.ItemId, row.ItemCount * count, bundle, null);
 		if (buy == null)
 		{
@@ -1316,7 +1314,6 @@ public class GameLifeService : IGameLifeService, IBatchEndpointService
 		{
 			return Error();
 		}
-		bundle.ItemInfo.AddRange(paid.Changed);
 		// Cambio (trade): el ayudante que había en ese hueco se va, con lo que haya producido.
 		if (req.IsTrade)
 		{

@@ -94,6 +94,58 @@ public class GlupyGmController : ControllerBase
 		});
 	}
 
+	public class RemoveInventoryDto
+	{
+		public long Uid { get; set; }
+		public List<long>? Items { get; set; }
+		public List<long>? Equips { get; set; }
+	}
+
+	// Quita objetos y equipo. El equipo puesto o bloqueado nunca se quita. Si se quitan varios a la vez
+	// se guarda antes un respaldo, y se conservan los objetos que el propio juego no deja tirar.
+	[HttpPost("inventory/remove")]
+	public async Task<IActionResult> RemoveInventory([FromBody] RemoveInventoryDto dto)
+	{
+		var itemIdx = (dto.Items ?? new List<long>()).ToHashSet();
+		var equipIdx = (dto.Equips ?? new List<long>()).ToHashSet();
+		if (itemIdx.Count + equipIdx.Count == 0)
+			return BadRequest(new { code = 400, msg = "No hay nada que quitar" });
+		bool bulk = itemIdx.Count + equipIdx.Count > 1;
+
+		List<ItemInfoDao> items = itemIdx.Count == 0 ? new() : (await _db.Queryable<ItemInfoDao>().Where(x => x.Uid == dto.Uid).ToListAsync()).Where(x => itemIdx.Contains(x.InvenIndex)).ToList();
+		List<EquipInfoDao> equips = equipIdx.Count == 0 ? new() : (await _db.Queryable<EquipInfoDao>().Where(x => x.Uid == dto.Uid).ToListAsync()).Where(x => equipIdx.Contains(x.InvenIndex)).ToList();
+		int found = items.Count + equips.Count;
+		if (bulk)
+		{
+			var keep = new HashSet<(int, int)>();
+			foreach (var r in DesignDbHelper.LoadFromCommon("ResourceTable", ResourceTable.Parser)) if (r.NotTrash != 0) keep.Add((8, r.Id));
+			foreach (var u in DesignDbHelper.LoadFromCommon("UseItemTable", UseItemTable.Parser)) if (u.NotTrash != 0) keep.Add((14, u.Id));
+			foreach (var f in DesignDbHelper.LoadFromCommon("FoodTable", FoodTable.Parser)) if (f.NotTrash != 0) keep.Add((5, f.Id));
+			items = items.Where(x => x.Type is 5 or 8 or 14 && !keep.Contains((x.Type, x.Id))).ToList();
+		}
+		equips = equips.Where(x => x.UseChar <= 0 && x.LockFlag == 0).ToList();
+		int removed = items.Count + equips.Count, kept = found - removed;
+		if (removed == 0)
+			return BadRequest(new { code = 400, msg = found == 0 ? "No se encontró en el inventario" : "No se quitó nada: está equipado, bloqueado o es un objeto importante" });
+
+		string note = "";
+		if (bulk && !TryAutoBackup("remove", out note))
+			return BadRequest(new { code = 400, msg = "No se quitó nada. " + note });
+		_db.Ado.BeginTran();
+		try
+		{
+			if (items.Count > 0) await _db.Deleteable(items).ExecuteCommandAsync();
+			if (equips.Count > 0) await _db.Deleteable(equips).ExecuteCommandAsync();
+			_db.Ado.CommitTran();
+		}
+		catch
+		{
+			_db.Ado.RollbackTran();
+			throw;
+		}
+		return Done($"Quitados: {removed}." + (kept > 0 ? $" Conservados (equipados, bloqueados o importantes): {kept}." : "") + (note == "" ? "" : " " + note) + " Vuelve a entrar en el juego.", new { removed, kept });
+	}
+
 	private static string SafeItemName(int type, int id, string lang)
 	{
 		try { return ItemDesignManager.GetName(type, id, lang); } catch { return $"ID:{id}"; }
@@ -481,6 +533,7 @@ public class GlupyGmController : ControllerBase
 				UseCount = 0
 			}).ExecuteCommandAsync();
 		}
+		InventoryCapacity.Ensure(_db, dto.Uid);
 		string name = SafeItemName(dto.Type, dto.Id, "en");
 		return Done($"Añadido al inventario: {name} x{dto.Count}");
 	}
@@ -637,6 +690,7 @@ public class GlupyGmController : ControllerBase
 		}
 		if (toInsert.Count > 0) await _db.Insertable(toInsert).ExecuteCommandAsync();
 		if (toUpdate.Count > 0) await _db.Updateable(toUpdate).UpdateColumns(x => new { x.Count }).ExecuteCommandAsync();
+		InventoryCapacity.Ensure(_db, uid);
 		return (toInsert.Count, toUpdate.Count);
 	}
 
@@ -709,6 +763,7 @@ public class GlupyGmController : ControllerBase
 			});
 		}
 		if (toInsert.Count > 0) await _db.Insertable(toInsert).ExecuteCommandAsync();
+		InventoryCapacity.Ensure(_db, uid);
 		return toInsert.Count;
 	}
 
@@ -731,6 +786,27 @@ public class GlupyGmController : ControllerBase
 		return "Monedas y recursos al máximo.";
 	}
 
+	private bool TryAutoBackup(string scope, out string note)
+	{
+		try
+		{
+			string dir = Path.Combine(_env.ContentRootPath, "backups");
+			Directory.CreateDirectory(dir);
+			string file = Path.Combine(dir, $"game_{DateTime.Now:yyyyMMdd_HHmmss_fff}_auto_before_{scope}.db");
+			using var conn = new SQLiteConnection("Data Source=" + Path.Combine(_env.ContentRootPath, "game.db") + ";Version=3;");
+			conn.Open();
+			using var cmd = new SQLiteCommand("VACUUM INTO '" + file.Replace("'", "''") + "'", conn);
+			cmd.ExecuteNonQuery();
+			note = $"Respaldo automático: {Path.GetFileName(file)}.";
+			return true;
+		}
+		catch (Exception ex)
+		{
+			note = $"(Falló el respaldo automático: {ex.Message})";
+			return false;
+		}
+	}
+
 	[HttpPost("cheat/max-account")]
 	public async Task<IActionResult> MaxAccount([FromBody] UidDto dto)
 	{
@@ -738,22 +814,7 @@ public class GlupyGmController : ControllerBase
 		if (!MaxScopes.TryGetValue(scope, out string? label))
 			return BadRequest(new { code = 400, msg = $"Alcance inválido: {scope}" });
 
-		string backupNote;
-		try
-		{
-			string dir = Path.Combine(_env.ContentRootPath, "backups");
-			Directory.CreateDirectory(dir);
-			string file = Path.Combine(dir, $"game_{DateTime.Now:yyyyMMdd_HHmmss}_auto_before_{scope}.db");
-			using var conn = new SQLiteConnection("Data Source=" + Path.Combine(_env.ContentRootPath, "game.db") + ";Version=3;");
-			conn.Open();
-			using var cmd = new SQLiteCommand("VACUUM INTO '" + file.Replace("'", "''") + "'", conn);
-			cmd.ExecuteNonQuery();
-			backupNote = $"Respaldo automático: {Path.GetFileName(file)}.";
-		}
-		catch (Exception ex)
-		{
-			backupNote = $"(Falló el respaldo automático: {ex.Message})";
-		}
+		TryAutoBackup(scope, out string backupNote);
 
 		// Native C# execution (works portably without requiring external MaxAccount.exe)
 		var lines = new List<string>();
@@ -961,18 +1022,15 @@ public class GlupyGmController : ControllerBase
 	public async Task<IActionResult> CompletePack([FromBody] QuestActionDto dto)
 	{
 		await _quests.FastCompletePack(dto.Uid, dto.PackId);
-		int next = dto.PackId + 1;
-		if (dto.PackId < 14 && !await _db.Queryable<QuestInfoDao>().AnyAsync(x => x.Uid == dto.Uid && x.PackId == next))
-		{
-			await _db.Insertable(new QuestInfoDao { Uid = dto.Uid, PackId = next, QuestId = 1, QuestClear = "[]", IsPackComplete = 0 }).ExecuteCommandAsync();
-		}
 		return Done($"Pack {dto.PackId} completado");
 	}
 
 	[HttpPost("quests/reset-pack")]
 	public async Task<IActionResult> ResetPack([FromBody] QuestActionDto dto)
 	{
-		await _db.Deleteable<QuestInfoDao>().Where(x => x.Uid == dto.Uid && x.PackId == dto.PackId).ExecuteCommandAsync();
+		// Se vacía en vez de borrarse: sin su fila, el juego se cierra al entrar en el capítulo.
+		await _db.Updateable<QuestInfoDao>().SetColumns(x => new QuestInfoDao { QuestId = 1, QuestClear = "[]", IsPackComplete = 0 })
+			.Where(x => x.Uid == dto.Uid && x.PackId == dto.PackId).ExecuteCommandAsync();
 		return Done($"Pack {dto.PackId} reiniciado");
 	}
 

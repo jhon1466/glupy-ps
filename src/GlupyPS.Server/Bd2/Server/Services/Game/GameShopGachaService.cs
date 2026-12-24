@@ -51,7 +51,6 @@ public class GameShopGachaService : IGameShopGachaService, IBatchEndpointService
 		{
 			InventoryOps.SpendResult sr = InventoryOps.Spend(_db, uid, kv.Key.type, kv.Key.id, kv.Value);
 			if (!sr.Ok) return false;
-			bundle?.ItemInfo.AddRange(sr.Changed);
 		}
 		return true;
 	}
@@ -193,7 +192,6 @@ public class GameShopGachaService : IGameShopGachaService, IBatchEndpointService
 			if (row == null || row.Count < it.ItemCount) return ResultUtil.CreateErrorResult(-1);
 			row.Count -= it.ItemCount;
 			_db.Updateable(row).UpdateColumns(x => new { x.Count }).ExecuteCommand();
-			bundle.ItemInfo.Add(InventoryOps.ToDb(row));
 			totalGold += 100L * it.ItemCount;
 		}
 		if (totalGold > 0)
@@ -387,13 +385,6 @@ public class GameShopGachaService : IGameShopGachaService, IBatchEndpointService
 	}
 
 	[BatchEndpoint(null)]
-	public GameActionResult GachaMultiBuy(string data, string uid)
-	{
-		Parse(data, GachaMultiBuyRequest.Parser);
-		return ResultUtil.CreateResult(new GachaMultiBuyResponse());
-	}
-
-	[BatchEndpoint(null)]
 	public GameActionResult GachaBuyPreview(string data, string uid)
 	{
 		Parse(data, GachaBuyPreviewRequest.Parser);
@@ -412,12 +403,16 @@ public class GameShopGachaService : IGameShopGachaService, IBatchEndpointService
 	{
 		long self = long.Parse(uid);
 		GachaPointExchangeRequest req = Parse(data, GachaPointExchangeRequest.Parser);
-		UserInfoDao u = _db.Queryable<UserInfoDao>().First(x => x.OwnerIndex == self);
-		if (u == null || u.Mileage < 200) return ResultUtil.CreateErrorResult(-1);
-		u.Mileage -= 200;
-		_db.Updateable(u).UpdateColumns(x => new { x.Mileage }).ExecuteCommand();
+		// Los puntos son de cada banner y el coste sale de su tabla.
+		D.GachaGroupTable g = TableReward.T("GachaGroupTable", D.GachaGroupTable.Parser).FirstOrDefault(x => x.Id == req.GroupId);
+		int item = req.SelectItemId > 0 ? req.SelectItemId : g?.PickUpItemId ?? 0;
+		if (g == null || g.IsPickUpExchange != 1 || g.PickUpExchangeCost <= 0 || item <= 0) return ResultUtil.CreateErrorResult(-1);
+		GachaUserDao u = _db.Queryable<GachaUserDao>().First(x => x.Uid == self && x.GroupId == g.Id);
+		if (u == null || u.Point < g.PickUpExchangeCost) return ResultUtil.CreateErrorResult(-1);
+		u.Point -= g.PickUpExchangeCost;
+		_db.Updateable(u).UpdateColumns(x => new { x.Point }).ExecuteCommand();
 		RewardDBInfoBundle bundle = new RewardDBInfoBundle();
-		if (req.SelectItemId > 0) InventoryOps.GrantReward(_db, self, 11, req.SelectItemId, 1, bundle);
+		InventoryOps.GrantReward(_db, self, g.GachaType == 2 ? 10 : 11, item, 1, bundle);
 		return ResultUtil.CreateResult(new GachaPointExchangeResponse { RewardInfoBundle = bundle });
 	}
 
@@ -428,12 +423,15 @@ public class GameShopGachaService : IGameShopGachaService, IBatchEndpointService
 		GachaPointManualExchangeRequest req = Parse(data, GachaPointManualExchangeRequest.Parser);
 		int count = req.Count;
 		if (count <= 0) return ResultUtil.CreateErrorResult(-1);
-		UserInfoDao u = _db.Queryable<UserInfoDao>().First(x => x.OwnerIndex == self);
-		if (u == null || u.Mileage < count) return ResultUtil.CreateErrorResult(-1);
-		u.Mileage -= count;
-		u.HopePowder += count;
-		_db.Updateable(u).UpdateColumns(x => new { x.Mileage, x.HopePowder }).ExecuteCommand();
-		return ResultUtil.CreateResult(new GachaPointManualExchangeResponse { RewardInfoBundle = new RewardDBInfoBundle() });
+		// Cambia puntos sobrantes del banner por el objeto que indica su tabla (EndGetItem).
+		D.GachaGroupTable g = TableReward.T("GachaGroupTable", D.GachaGroupTable.Parser).FirstOrDefault(x => x.Id == req.GroupId);
+		GachaUserDao u = _db.Queryable<GachaUserDao>().First(x => x.Uid == self && x.GroupId == req.GroupId);
+		if (g == null || g.EndGetItemType == 0 || u == null || u.Point < count) return ResultUtil.CreateErrorResult(-1);
+		u.Point -= count;
+		_db.Updateable(u).UpdateColumns(x => new { x.Point }).ExecuteCommand();
+		RewardDBInfoBundle bundle = new RewardDBInfoBundle();
+		TableReward.Give(_db, self, g.EndGetItemType, g.EndGetItemId, g.EndGetItemCount, bundle, count);
+		return ResultUtil.CreateResult(new GachaPointManualExchangeResponse { RewardInfoBundle = bundle });
 	}
 
 	[BatchEndpoint(null)]

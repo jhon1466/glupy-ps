@@ -67,6 +67,7 @@ public class BattleController : ControllerBase
 		BattleDeckCache.CacheNull(User.FindFirst("user").Value);
 		long ecUid = long.Parse(User.FindFirst("user").Value);
 		int battleMode = battleEnterRequest?.BattleMode ?? 0;
+		if (battleEndRequest.BattleResult == 1) MissionTracker.OnBattleWon(_db, ecUid, battleMode, battleEndRequest.PackId);
 		// Evil Castle: el roguelike usa personajes de la partida, no los del inventario.
 		if (battleMode == GameEvilCastleService.ModeRogueLike || battleMode == GameEvilCastleService.ModeRogueLikeCrystal)
 		{
@@ -83,7 +84,9 @@ public class BattleController : ControllerBase
 		{
 		}
 		RewardDBInfoBundle rewardDBInfoBundle = new RewardDBInfoBundle();
-		for (int i = 0; battleDeckTable != null && i < battleDeckTable.RewardId.Count; i++)
+		// Premios y experiencia solo al ganar.
+		bool won = battleEndRequest.BattleResult == 1 && battleDeckTable != null;
+		for (int i = 0; won && i < battleDeckTable.RewardId.Count; i++)
 		{
 			ItemDBInfo itemDBInfo = new ItemDBInfo();
 			if (battleDeckTable.RewardType[i] <= 4)
@@ -104,11 +107,17 @@ public class BattleController : ControllerBase
 		}
 		foreach (CharDBInfo charDbInfo in battleEndRequest.CharInfo)
 		{
-			CharInfoDao charInfoDao = _db.Queryable<CharInfoDao>().First((Expression<Func<CharInfoDao, bool>>)((CharInfoDao x) => x.InvenIndex == charDbInfo.InvenIndex));
-			if (charInfoDao != null && charDbInfo.Hp > charInfoDao.Hp)
+			Bd2.Server.Common.Managers.CharHp.Save(_db, long.Parse(User.FindFirst("user").Value), charDbInfo.InvenIndex, charDbInfo.Hp);
+		}
+		if (won)
+		{
+			// El juego compara nivel y experiencia de antes y después para enseñar lo ganado.
+			foreach (CharInfoDao ch in Bd2.Server.Common.Managers.CharExp.Add(_db, ecUid, battleEndRequest.CharInfo.Select(x => x.InvenIndex), battleDeckTable.Exp))
 			{
-				charInfoDao.Hp = charDbInfo.Hp;
-				_db.Updateable<CharInfoDao>(charInfoDao).ExecuteCommand();
+				CharDBInfo info = battleEndRequest.CharInfo.First(x => x.InvenIndex == ch.InvenIndex);
+				info.Level = ch.Level;
+				info.Exp = ch.Exp;
+				info.Hp = ch.Hp;
 			}
 		}
 		BattleEndResponse battleEndResponse = new BattleEndResponse();
@@ -154,16 +163,18 @@ public class BattleController : ControllerBase
 		int fmPack = _db.Queryable<UserInfoDao>().First(x => x.OwnerIndex == fmUid)?.LastPlayPackId ?? 0;
 		try
 		{
-			var fm = fmPack == 0 ? null : Bd2.Server.Common.DB.DesignDbHelper.LoadFromPack(fmPack, "FieldMonsterTable", Bd2.Server.Common.Proto.Design.pack.FieldMonsterTable.Parser).FirstOrDefault(x => x.Id == fieldMonsterEventRequest.MonsterId);
-			if (fm != null && fm.RewardType != 0 && fm.RewardCount > 0)
+			var fm = PackRaw.FieldMonsterReward(fmPack, fieldMonsterEventRequest.MonsterId);
+			if (fm.type != 0 && fm.count > 0)
 			{
 				RewardDBInfoBundle fmBundle = new RewardDBInfoBundle();
-				TableReward.Give(_db, fmUid, fm.RewardType, fm.RewardId, fm.RewardCount, fmBundle);
+				TableReward.Give(_db, fmUid, fm.type, fm.id, fm.count, fmBundle);
 				fieldMonsterEventResponse.ItemInfo.AddRange(fmBundle.ItemInfo);
+				MissionTracker.Count(_db, fmUid, 5);
 			}
 		}
-		catch (Exception)
+		catch (Exception ex)
 		{
+			_logger.LogError(ex, "FieldMonsterEvent: pack={Pack} monster={Id}", fmPack, fieldMonsterEventRequest.MonsterId);
 		}
 		return ResultUtil.CreateResult(MessageExtensions.ToByteArray((IMessage)(object)fieldMonsterEventResponse), 14);
 	}
@@ -184,10 +195,12 @@ public class BattleController : ControllerBase
 				ObjectId = fieldObjectRewardRequest.FieldObjectId
 			};
 		}
-		if (fieldObjectStateDao.IsRewardObtained == 1)
+		// Jarras de curación y objetos de velocidad (resetType 0): no se gastan para siempre, vuelven al recargar el mapa.
+		bool reusable = FieldBuffs.IsReusable(fieldObjectRewardRequest.PackId, fieldObjectRewardRequest.FieldObjectGroupId, fieldObjectRewardRequest.FieldObjectId);
+		if (fieldObjectStateDao.IsRewardObtained == 1 && !reusable)
 		{
 			_logger.LogWarning("FieldObjectReward: already obtained uid={Uid} pack={Pack} group={Group} object={Object}", uid, fieldObjectRewardRequest.PackId, fieldObjectRewardRequest.FieldObjectGroupId, fieldObjectRewardRequest.FieldObjectId);
-			return ResultUtil.CreateResult(new FieldObjectRewardResponse());
+			return ResultUtil.CreateErrorResult(-1);
 		}
 		FieldObjectRewardResponse fieldObjectRewardResponse = new FieldObjectRewardResponse();
 		fieldObjectRewardResponse.MonsterInfo = new MonsterDBInfo
@@ -196,23 +209,22 @@ public class BattleController : ControllerBase
 		};
 		RewardDBInfoBundle rewardDBInfoBundle = new RewardDBInfoBundle();
 		// Cofre de campo: su grupo (FieldRewardObjectGroupTable) apunta a un grupo de RewardGroupTable.
-		Dictionary<int, long> chest = PackRaw.Row(fieldObjectRewardRequest.PackId, "FieldRewardObjectGroupTable", fieldObjectRewardRequest.FieldObjectGroupId);
-		if (chest == null)
-		{
-			// El cliente puede mandar el grupo vacío: se saca del propio objeto (FieldRewardObjectTable, campo 3).
-			Dictionary<int, long> obj = PackRaw.Row(fieldObjectRewardRequest.PackId, "FieldRewardObjectTable", fieldObjectRewardRequest.FieldObjectId);
-			int objGroup = (int)PackRaw.Get(obj, 3);
-			if (objGroup > 0) chest = PackRaw.Row(fieldObjectRewardRequest.PackId, "FieldRewardObjectGroupTable", objGroup);
-		}
+		Dictionary<int, long> chest = FieldBuffs.ObjectGroup(fieldObjectRewardRequest.PackId, fieldObjectRewardRequest.FieldObjectGroupId, fieldObjectRewardRequest.FieldObjectId);
 		int rewardGroupId = (int)PackRaw.Get(chest, 10);
 		TableReward.Group(_db, uid, rewardGroupId, rewardDBInfoBundle);
-		if (chest != null)
+		int buffId = (int)PackRaw.Get(chest, 1);
+		if (buffId > 0)
+		{
+			FieldBuffs.Apply(_db, uid, buffId, fieldObjectRewardResponse);
+		}
+		if (chest != null && !reusable)
 		{
 			// Solo se marca como abierto si el cofre existe: si no, no se "gasta" sin dar nada.
 			fieldObjectStateDao.IsRewardObtained = 1;
 			_db.Storageable<FieldObjectStateDao>(fieldObjectStateDao).WhereColumns((Expression<Func<FieldObjectStateDao, object>>)((FieldObjectStateDao x) => new { x.Uid, x.PackId, x.GroupId, x.ObjectId })).ExecuteCommand();
 		}
-		_logger.LogInformation("FieldObjectReward: uid={Uid} pack={Pack} group={Group} object={Object} chestFound={Found} rewardGroup={RewardGroup} items={Items}", uid, fieldObjectRewardRequest.PackId, fieldObjectRewardRequest.FieldObjectGroupId, fieldObjectRewardRequest.FieldObjectId, chest != null, rewardGroupId, rewardDBInfoBundle.ViewItemInfo.Count);
+		_logger.LogInformation("FieldObjectReward: uid={Uid} pack={Pack} group={Group} object={Object} chestFound={Found} rewardGroup={RewardGroup} items={Items} buff={Buff} healed={Healed}", uid, fieldObjectRewardRequest.PackId, fieldObjectRewardRequest.FieldObjectGroupId, fieldObjectRewardRequest.FieldObjectId, chest != null, rewardGroupId, rewardDBInfoBundle.ViewItemInfo.Count, buffId, fieldObjectRewardResponse.CharInfo.Count);
+		if (chest == null) return ResultUtil.CreateErrorResult(-1);
 		fieldObjectRewardResponse.RewardInfoBundle = rewardDBInfoBundle;
 		return ResultUtil.CreateResult(fieldObjectRewardResponse);
 	}

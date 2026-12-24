@@ -383,7 +383,7 @@ public class GameProfileService : IGameProfileService, IBatchEndpointService
 		RewardDBInfoBundle bundle = new RewardDBInfoBundle();
 		foreach (KeyValuePair<(int type, int id), long> c in cost)
 		{
-			bundle.ItemInfo.AddRange(InventoryOps.Spend(_db, self, c.Key.type, c.Key.id, c.Value).Changed);
+			InventoryOps.Spend(_db, self, c.Key.type, c.Key.id, c.Value);
 		}
 		foreach (IdCardShopItem item in req.ItemInfo)
 		{
@@ -520,7 +520,7 @@ public class GameProfileService : IGameProfileService, IBatchEndpointService
 		RewardDBInfoBundle bundle = new RewardDBInfoBundle();
 		foreach (KeyValuePair<(int type, int id), long> c in cost)
 		{
-			bundle.ItemInfo.AddRange(InventoryOps.Spend(_db, self, c.Key.type, c.Key.id, c.Value).Changed);
+			InventoryOps.Spend(_db, self, c.Key.type, c.Key.id, c.Value);
 		}
 		foreach (Design.AvatarShopTable row in rows)
 		{
@@ -548,7 +548,7 @@ public class GameProfileService : IGameProfileService, IBatchEndpointService
 		RewardDBInfoBundle bundle = new RewardDBInfoBundle();
 		if (row.PriceType != 0 && row.PriceCount > 0)
 		{
-			bundle.ItemInfo.AddRange(InventoryOps.Spend(_db, self, row.PriceType, row.PriceId, row.PriceCount).Changed);
+			InventoryOps.Spend(_db, self, row.PriceType, row.PriceId, row.PriceCount);
 		}
 		int n = Math.Max(1, row.ElementCount);
 		bundle.ItemInfo.Add(InventoryOps.Grant(_db, self, row.ElementType, row.ElementId, n));

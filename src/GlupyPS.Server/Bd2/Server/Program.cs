@@ -63,16 +63,19 @@ public class Program
 				Console.WriteLine("[GlupyPS] No se pudo generar site.pfx automáticamente: " + ex.Message);
 			}
 		}
+		// Puertos por defecto del juego; se pueden cambiar (--HttpsPort/--HttpPort) para probar sin tocar el servidor en uso.
+		int httpsPort = int.TryParse(webApplicationBuilder.Configuration["HttpsPort"], out int httpsportcfg) ? httpsportcfg : 443;
+		int httpPort = int.TryParse(webApplicationBuilder.Configuration["HttpPort"], out int httpportcfg) ? httpportcfg : 5000;
 		if (File.Exists(pfxPath))
 		{
 			webApplicationBuilder.WebHost.ConfigureKestrel((KestrelServerOptions serverOptions) =>
 			{
-				serverOptions.Listen(IPAddress.Any, 443, (ListenOptions listenOptions) =>
+				serverOptions.Listen(IPAddress.Any, httpsPort, (ListenOptions listenOptions) =>
 				{
 					listenOptions.Protocols = HttpProtocols.Http1AndHttp2;
 					listenOptions.UseHttps(pfxPath, "bd2");
 				});
-				serverOptions.Listen(IPAddress.Any, 5000, (ListenOptions listenOptions) =>
+				serverOptions.Listen(IPAddress.Any, httpPort, (ListenOptions listenOptions) =>
 				{
 					listenOptions.Protocols = HttpProtocols.Http1;
 				});
@@ -178,7 +181,6 @@ public class Program
 				{
 				}
 			}
-			ResultUtil.Failed.Value = false;
 			try
 			{
 				await next();
@@ -207,7 +209,7 @@ public class Program
 				GameActionResult gameActionResult;
 				long.TryParse(context.User?.FindFirst("user")?.Value, out long gameUid);
 				Bd2.Server.iServices.IBatchService batchService = context.RequestServices.GetService<Bd2.Server.iServices.IBatchService>();
-				if (gameUid > 0 && batchService != null && batchService.TryDispatch(GenericState.NameFromPath(context.Request.Path.Value), gameBody, gameUid.ToString(), out gameActionResult))
+				if (gameUid > 0 && batchService != null && DispatchSafe(batchService, context.Request.Path.Value, gameBody, gameUid, out gameActionResult))
 				{
 					GameRequestLog.Write("DISPATCH " + context.Request.Path);
 				}
@@ -223,11 +225,12 @@ public class Program
 					gameActionResult = ResultUtil.CreateErrorResult(-3);
 					gameActionResult.errorMessage = "接口未实现";
 				}
-				string text2 = JsonConvert.SerializeObject((object)gameActionResult);
+				// Un rechazo por esta vía también se suaviza: con cualquier error el juego vuelve a la pantalla de título.
+				if (gameActionResult != null && gameActionResult.errorType != 0) context.Items[ResultUtil.FailedItem] = true;
+				string text2 = JsonConvert.SerializeObject((object)ResultUtil.Soften(context.Request.Path.Value, gameActionResult));
 				await context.Response.WriteAsync(text2);
-				if (gameActionResult != null && gameActionResult.errorType != 0) ResultUtil.Failed.Value = true;
 			}
-			if (isGame && context.Response.StatusCode == 200 && !ResultUtil.Failed.Value && long.TryParse(context.User?.FindFirst("user")?.Value, out long misUid))
+			if (isGame && context.Response.StatusCode == 200 && !context.Items.ContainsKey(ResultUtil.FailedItem) && long.TryParse(context.User?.FindFirst("user")?.Value, out long misUid))
 			{
 				string misName = GenericState.NameFromPath(context.Request.Path.Value);
 				if (misName != "BatchRequest")
@@ -239,6 +242,21 @@ public class Program
 		webApplication.UseAuthorization();
 		webApplication.MapControllers();
 		webApplication.Run();
+	}
+
+	// Si la función falla, se anota y cuenta como rechazo en vez de cortar la conexión del jugador.
+	private static bool DispatchSafe(Bd2.Server.iServices.IBatchService service, string path, string body, long uid, out GameActionResult result)
+	{
+		try
+		{
+			return service.TryDispatch(GenericState.NameFromPath(path), body, uid.ToString(), out result);
+		}
+		catch (Exception ex)
+		{
+			GameRequestLog.Write($"EXCEPTION DISPATCH {path}: {ex}");
+			result = ResultUtil.CreateErrorResult(-2);
+			return true;
+		}
 	}
 }
 

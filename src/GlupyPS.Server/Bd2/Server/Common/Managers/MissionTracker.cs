@@ -10,34 +10,45 @@ using D = Bd2.Server.Common.Proto.Design.common;
 
 namespace Bd2.Server.Common.Managers;
 
-// El juego no envía el progreso de las misiones diarias y semanales (nunca manda MissionUpdate): el servidor
-// lo cuenta a partir de las acciones que sí recibe. Las diarias (GroupType 0) se reinician cada día y las
+// El juego solo cuenta por su cuenta lo que ocurre en pantalla (abrir ventanas) y lo manda con MissionUpdate; el
+// resto lo cuenta el servidor a partir de las acciones que recibe. El día empieza a las 00:00 UTC, como ResetTimes. Las diarias (GroupType 0) se reinician cada día y las
 // semanales (GroupType 1) cada lunes; al reiniciar se borran su progreso y sus cobros.
 public static class MissionTracker
 {
 	// Acción del juego -> tipo de condición (Define_MissionConditionType).
 	private static readonly Dictionary<string, int[]> ByAction = new Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase)
 	{
-		["TodayQuestClear"] = new[] { 1 },
 		["FieldObjectReward"] = new[] { 3 },
 		["FieldObjectResearch"] = new[] { 3 },
 		["WaypointUse"] = new[] { 4 },
-		["TalentSkillUse"] = new[] { 6 },
-		["HuntingGroundEnter"] = new[] { 7 },
 		["CharGrowth"] = new[] { 13 },
 		["CharLevelUp"] = new[] { 13 },
 		["EquipUpgrade"] = new[] { 14 },
 		["EquipSequenceUpgrade"] = new[] { 14 },
-		["EquipSmelting"] = new[] { 21 },
-		["EquipSequenceSmelting"] = new[] { 21 },
+		["EquipSmelting"] = new[] { 21, 217 },
+		["EquipSequenceSmelting"] = new[] { 21, 217 },
 		["HuntDispatch"] = new[] { 23 },
 		["HuntDispatchStart"] = new[] { 23 },
 		["HuntDispatchMulti"] = new[] { 23 },
 		["TalentSkillUpgrade"] = new[] { 29 },
 		["CafeteriaCumulativeReward"] = new[] { 33 },
-		["MyRoomUserInfo"] = new[] { 34 },
+		["TotalWarBattleStart"] = new[] { 280 },
+		["FishingBiteEnd"] = new[] { 341 },
+		["SquareReward"] = new[] { 344 },
 		["DatingEpisodeClear"] = new[] { 40 },
 	};
+
+	// Habilidades de talento con petición propia -> subtipo (Define_TalentSkillType).
+	private static readonly Dictionary<string, int> TalentByAction = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+	{
+		["Cooking"] = 7,
+		["Alchemy"] = 8,
+		["EquipMaking"] = 9,
+	};
+
+	// Define_BattleModeType: combates del mapa de la historia (misión, monstruos, cofres con combate y eventos del pack).
+	private static readonly HashSet<int> PackModes = new HashSet<int> { 0, 1, 2, 3, 17 };
+	private const int HuntingMode = 5;
 
 	private static readonly object Gate = new object();
 
@@ -79,9 +90,9 @@ public static class MissionTracker
 			HashSet<int> groups = Missions().Select(x => x.GroupId).ToHashSet();
 			foreach (int gt in new[] { 0, 1 })
 			{
-				string marker = $"mperiod:{gt}:{PeriodKey(gt, DateTime.Now)}";
+				string marker = $"mperiod:{gt}:{PeriodKey(gt, DateTime.UtcNow)}";
 				if (keys.Contains(marker)) continue;
-				keys.RemoveWhere(k => k.StartsWith($"mperiod:{gt}:") || k.StartsWith($"mission:{gt}:") || (gt == 0 && k.StartsWith("mconnect:")));
+				keys.RemoveWhere(k => k.StartsWith($"mperiod:{gt}:") || k.StartsWith($"mission:{gt}:") || k.StartsWith($"msection:{gt}:") || (gt == 0 && k.StartsWith("mconnect:")));
 				keys.Add(marker);
 				HashSet<int> gtGroups = Missions().Where(x => x.GroupType == gt).Select(x => x.GroupId).ToHashSet();
 				db.Deleteable<MissionProgressDao>().Where(x => x.Uid == uid && x.GroupType == gt).ExecuteCommand();
@@ -96,13 +107,13 @@ public static class MissionTracker
 		}
 	}
 
-	public static void Add(ISqlSugarClient db, long uid, int condition, int amount = 1, int subType = -1)
+	public static void Add(ISqlSugarClient db, long uid, int condition, int amount = 1, int subType = 0, int groupId = 0)
 	{
 		if (amount <= 0) return;
 		Reset(db, uid);
 		lock (Gate)
 		{
-			foreach (D.MissionTable m in Missions().Where(x => x.ConditionType == condition && (x.ConditionSubType == 0 || subType < 0 || x.ConditionSubType == subType)))
+			foreach (D.MissionTable m in Missions().Where(x => x.ConditionType == condition && (x.ConditionSubType == 0 || x.ConditionSubType == subType) && (groupId == 0 || x.GroupId == groupId)))
 			{
 				MissionProgressDao row = db.Queryable<MissionProgressDao>().First(x => x.Uid == uid && x.GroupId == m.GroupId && x.MissionId == m.Id);
 				if (row == null)
@@ -120,11 +131,43 @@ public static class MissionTracker
 		}
 	}
 
+	// Como Add, pero un fallo al contar nunca corta la acción del jugador.
+	public static void Count(ISqlSugarClient db, long uid, int condition, int amount = 1, int subType = 0)
+	{
+		try { Add(db, uid, condition, amount, subType); }
+		catch (Exception ex) { Console.WriteLine("MissionTracker " + condition + ": " + ex.Message); }
+	}
+
+	// Combate ganado: el modo dice si fue de la historia o de la zona de caza; packId es el subtipo de "combate de pack".
+	public static void OnBattleWon(ISqlSugarClient db, long uid, int battleMode, int packId, int times = 1)
+	{
+		Count(db, uid, 2, times);
+		if (battleMode == HuntingMode) Count(db, uid, 7, times);
+		else if (PackModes.Contains(battleMode)) Count(db, uid, 10, times, packId);
+	}
+
+	// Premios de sección ya cobrados en este periodo.
+	public static List<(int groupType, int id)> ClaimedSections(ISqlSugarClient db, long uid) =>
+		Keys(Misc(db, uid)).Where(k => k.StartsWith("msection:")).Select(k => k.Split(':')).Where(p => p.Length == 3).Select(p => (int.Parse(p[1]), int.Parse(p[2]))).ToList();
+
+	// Misiones cobradas en este periodo (lo que piden los premios de sección).
+	public static int ClaimedMissions(ISqlSugarClient db, long uid, int groupType)
+	{
+		Reset(db, uid);
+		return Keys(Misc(db, uid)).Count(k => k.StartsWith($"mission:{groupType}:"));
+	}
+
 	// Conectarse cuenta una vez al día.
 	public static void Connect(ISqlSugarClient db, long uid)
 	{
+		try { ConnectOnce(db, uid); }
+		catch (Exception ex) { Console.WriteLine("MissionTracker connect: " + ex.Message); }
+	}
+
+	private static void ConnectOnce(ISqlSugarClient db, long uid)
+	{
 		Reset(db, uid);
-		string key = "mconnect:" + PeriodKey(0, DateTime.Now);
+		string key = "mconnect:" + PeriodKey(0, DateTime.UtcNow);
 		lock (Gate)
 		{
 			UserMiscStateDao s = Misc(db, uid);
@@ -142,20 +185,17 @@ public static class MissionTracker
 		if (db == null || uid <= 0 || string.IsNullOrEmpty(name)) return;
 		try
 		{
-			if (name.Equals("LoginUser", StringComparison.OrdinalIgnoreCase)) { Connect(db, uid); return; }
-			if (name.Equals("BattleEnd", StringComparison.OrdinalIgnoreCase))
+			if (TalentByAction.TryGetValue(name, out int talent)) { Add(db, uid, 6, 1, talent); return; }
+			if (name.Equals("QuickBattle", StringComparison.OrdinalIgnoreCase))
 			{
-				if (Int(req, "BattleResult") == 1)
-				{
-					Add(db, uid, 10);
-					Add(db, uid, 2);
-				}
+				OnBattleWon(db, uid, Int(req, "BattleMode"), 0, Math.Max(1, Int(req, "BattleCount")));
 				return;
 			}
-			if (name.Equals("GachaBuy", StringComparison.OrdinalIgnoreCase) || name.Equals("GachaMultiBuy", StringComparison.OrdinalIgnoreCase))
+			if (name.Equals("MyRoomUserInfo", StringComparison.OrdinalIgnoreCase))
 			{
-				int id = Int(req, "Id");
-				Add(db, uid, 9, id >= 100 && id % 2 == 1 ? 10 : 1);
+				Add(db, uid, 34);
+				long target = Convert.ToInt64(req?.GetType().GetProperty("TargetOwnerIndex")?.GetValue(req) ?? 0L);
+				if (target > 0 && target != uid) Add(db, uid, 312);
 				return;
 			}
 			if (ByAction.TryGetValue(name, out int[] conds))
@@ -168,10 +208,10 @@ public static class MissionTracker
 	}
 
 	// Al cobrar una misión: cuenta para "completa N misiones del mismo grupo / de otro grupo".
-	public static void OnMissionClaimed(ISqlSugarClient db, long uid, int count)
+	public static void OnMissionClaimed(ISqlSugarClient db, long uid, int groupId, int count)
 	{
-		Add(db, uid, 30, count);
-		Add(db, uid, 31, count);
+		Add(db, uid, 30, count, 0, groupId);
+		Add(db, uid, 31, count, groupId);
 	}
 
 	private static int Int(IMessage m, string prop)

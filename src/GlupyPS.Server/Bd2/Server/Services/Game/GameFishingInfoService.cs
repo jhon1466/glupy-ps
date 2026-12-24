@@ -704,7 +704,7 @@ public class GameFishingInfoService : IGameFishingInfoService, IBatchEndpointSer
 		}
 		// Antes de mejorar se recoge lo que haya en la trampa.
 		(RewardDBInfoBundle bundle, int addExp) trap = SettleTrap(self, info, req.IsAutoSellEnabled);
-		trap.bundle.ItemInfo.AddRange(InventoryOps.Spend(_db, self, next.CostType, next.CostId, next.CostCount).Changed);
+		InventoryOps.Spend(_db, self, next.CostType, next.CostId, next.CostCount);
 		D.FishingBoatTable current = Boat(info.BoatLevel);
 		if (current != null && current.DesignId.Contains(info.BoatSkinId))
 		{
@@ -1010,7 +1010,6 @@ public class GameFishingInfoService : IGameFishingInfoService, IBatchEndpointSer
 			return Error();
 		}
 		RewardDBInfoBundle bundle = new RewardDBInfoBundle();
-		bundle.ItemInfo.AddRange(spent.Changed);
 		bundle.ItemInfo.Add(InventoryOps.Grant(_db, self, row.ItemType, row.ItemId, row.ItemCount * count));
 		bundle.ViewItemInfo.Add(new ItemDBInfo { Type = row.ItemType, Id = row.ItemId, Count = row.ItemCount * count });
 		if (buy == null)

@@ -83,7 +83,6 @@ public class GameMissionEventService : IGameMissionEventService, IBatchEndpointS
 		{
 			InventoryOps.SpendResult sr = InventoryOps.Spend(_db, uid, kv.Key.type, kv.Key.id, kv.Value);
 			if (!sr.Ok) return false;
-			bundle?.ItemInfo.AddRange(sr.Changed);
 		}
 		return true;
 	}
@@ -122,18 +121,28 @@ public class GameMissionEventService : IGameMissionEventService, IBatchEndpointS
 		RewardDBInfoBundle bundle = new RewardDBInfoBundle();
 		int cleared = 0;
 		int exp = 0;
+		AchievementProgress.Repair(_db, self);
 		foreach (AchievementClearInfo info in req.ClearInfo)
 		{
-			foreach (int id in info.Id)
+			AchievementInfoDao row = _db.Queryable<AchievementInfoDao>().First(x => x.Uid == self && x.GroupId == info.GroupId);
+			if (row == null) continue;
+			List<D.AchievementTable> steps = TableReward.T("AchievementTable", D.AchievementTable.Parser)
+				.Where(x => x.GroupId == info.GroupId && x.ContentsGroup == req.ContentsGroup).OrderBy(x => x.Id).ToList();
+			foreach (int id in info.Id.OrderBy(x => x))
 			{
-				D.AchievementTable a = TableReward.T("AchievementTable", D.AchievementTable.Parser).FirstOrDefault(x => x.GroupId == info.GroupId && x.Id == id);
-				if (a == null || !ClaimOnce(self, $"ach:{req.ContentsGroup}:{info.GroupId}:{id}")) continue;
+				// Igual que el juego: solo el siguiente nivel, y solo si el progreso llega a lo que pide.
+				D.AchievementTable a = steps.FirstOrDefault(x => x.Id > row.MaxClearId);
+				if (a == null || a.Id != id || row.Value < a.ConditionValue) continue;
+				row.MaxClearId = a.Id;
+				_db.Updateable(row).UpdateColumns(x => new { x.MaxClearId }).ExecuteCommand();
 				TableReward.Give(_db, self, a.RewardItemType, a.RewardItemId, a.RewardItemCount, bundle);
 				exp += a.Exp;
 				cleared++;
 			}
 		}
 		if (cleared == 0) return ResultUtil.CreateErrorResult(-1);
+		// La experiencia de los logros es la del nivel de cuenta: el juego la suma en pantalla y aquí se guarda.
+		if (exp > 0) _db.Updateable<UserInfoDao>().SetColumns(x => x.Exp == x.Exp + exp).Where(x => x.OwnerIndex == self).ExecuteCommand();
 		return ResultUtil.CreateResult(new AchievementClearResponse { AddExp = exp, RewardInfoBundle = bundle });
 	}
 
@@ -195,7 +204,7 @@ public class GameMissionEventService : IGameMissionEventService, IBatchEndpointS
 			got++;
 		}
 		if (got == 0) return ResultUtil.CreateErrorResult(-1);
-		Bd2.Server.Common.Managers.MissionTracker.OnMissionClaimed(_db, self, got);
+		Bd2.Server.Common.Managers.MissionTracker.OnMissionClaimed(_db, self, req.GroupId, got);
 		return ResultUtil.CreateResult(new MissionClearResponse { RewardInfoBundle = bundle });
 	}
 
@@ -206,8 +215,11 @@ public class GameMissionEventService : IGameMissionEventService, IBatchEndpointS
 		MissionSectionRewardRequest req = Parse(data, MissionSectionRewardRequest.Parser);
 		RewardDBInfoBundle bundle = new RewardDBInfoBundle();
 		int got = 0;
+		// Pide haber cobrado sectionValue misiones del mismo tipo en este periodo.
+		int done = MissionTracker.ClaimedMissions(_db, self, req.GroupType);
 		foreach (D.MissionSectionRewardTable r in TableReward.T("MissionSectionRewardTable", D.MissionSectionRewardTable.Parser).Where(x => x.GroupType == req.GroupType && (req.IsAll || x.Id == req.Id)))
 		{
+			if (done < r.SectionValue) continue;
 			if (!ClaimOnce(self, $"msection:{r.GroupType}:{r.Id}")) continue;
 			TableReward.Give(_db, self, r.RewardType, r.RewardId, r.RewardCount, bundle);
 			got++;

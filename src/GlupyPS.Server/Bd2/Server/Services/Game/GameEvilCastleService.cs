@@ -293,7 +293,7 @@ public class GameEvilCastleService : IGameEvilCastleService, IBatchEndpointServi
 	// Vida máxima: vida base del personaje × (1 + crecimiento acumulado por nivel) × mejora de vida del crecimiento.
 	private static long MaxHp(D.CharTable c, int level, double hpBonus)
 	{
-		double growth = DesignCache.Get("CharLevelTable", D.CharLevelTable.Parser).Where(x => x.GroupId == c.CharGrowthId && x.Id <= level).Sum(x => Convert.ToDouble(x.Health));
+		double growth = DesignCache.Get("CharLevelTable", D.CharLevelTable.Parser).FirstOrDefault(x => x.GroupId == c.CharGrowthId && x.Id == level)?.Health ?? 0; // health ya es acumulado por nivel
 		return Math.Max(1, (long)Math.Round(Convert.ToDouble(c.HealthValue) * (1 + growth) * (1 + hpBonus)));
 	}
 

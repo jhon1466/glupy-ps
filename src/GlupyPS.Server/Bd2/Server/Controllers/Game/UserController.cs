@@ -75,7 +75,7 @@ public class UserController : ControllerBase
 		allCharRefreshResponse.BuffStatInfo.Add(new PictorialBuffStatDBInfo
 		{
 			StatType = Define_CharStatOption.HealthPercent,
-			StatValue = 0.8
+			StatValue = Bd2.Server.Common.Managers.CharHp.AccountBonus
 		});
 		allCharRefreshResponse.BuffStatInfo.Add(new PictorialBuffStatDBInfo
 		{

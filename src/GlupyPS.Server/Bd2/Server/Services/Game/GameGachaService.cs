@@ -34,9 +34,24 @@ public class GameGachaService : IGameGachaService
 		_logger = logger;
 	}
 
-	public async Task<GameActionResult> GachaInfo()
+	public async Task<GameActionResult> GachaInfo(string uid)
 	{
 		GachaInfoResponse response = new GachaInfoResponse();
+		long userId = long.Parse(uid);
+		foreach (GachaUserDao u in _db.Queryable<GachaUserDao>().Where(x => x.Uid == userId).ToList())
+		{
+			bool today = u.DayKey == TodayKey();
+			response.GachaUserInfo.Add(new GachaUserDBInfo
+			{
+				GroupId = u.GroupId,
+				Point = u.Point,
+				TotalBuyCount = u.TotalBuyCount,
+				OneFreePickCount = today ? u.OneFree : 0,
+				OneCashPickCount = today ? u.OneCash : 0,
+				TenFreePickCount = today ? u.TenFree : 0,
+				TenCashPickCount = today ? u.TenCash : 0
+			});
+		}
 		HashSet<int> gachaIds = GachaDesignManager.LoadGachaIds();
 		List<GachaDesignManager.GachaGroup> groups = GachaDesignManager.LoadGroups();
 		Dictionary<int, GachaScheduleConfigDao> scheduleByGroup = (from x in await _db.Queryable<GachaScheduleConfigDao>().ToListAsync()
@@ -93,16 +108,109 @@ public class GameGachaService : IGameGachaService
 		return await Task.FromResult(ResultUtil.CreateResult(response));
 	}
 
+	private static int TodayKey()
+	{
+		DateTime n = DateTime.UtcNow;
+		return n.Year * 10000 + n.Month * 100 + n.Day;
+	}
+
 	public async Task<GameActionResult> GachaBuy(GachaBuyRequest request, string uid)
 	{
-		return request.Id switch
+		GachaBuyResponse res = await Pull(request, uid);
+		return res == null ? ResultUtil.CreateErrorResult(-1) : ResultUtil.CreateResult(res);
+	}
+
+	// Botón "todas las gratis" del menú de gacha: el juego la usa solo para las tiradas gratuitas diarias.
+	public async Task<GameActionResult> GachaMultiBuy(GachaMultiBuyRequest request, string uid)
+	{
+		GachaMultiBuyResponse res = new GachaMultiBuyResponse();
+		foreach (int id in request.Id)
 		{
-			100 => ResultUtil.CreateResult(await GachaBuyCostume(1, uid)), 
-			101 => ResultUtil.CreateResult(await GachaBuyCostume(10, uid)), 
-			200 => ResultUtil.CreateResult(await GachaBuyEquipment(1, uid)), 
-			201 => ResultUtil.CreateResult(await GachaBuyEquipment(10, uid)), 
-			_ => ResultUtil.CreateResult(await GachaBuyCostume(1, uid)), 
-		};
+			GachaBuyResponse r = await Pull(new GachaBuyRequest { Id = id, BuyType = 0 }, uid);
+			if (r == null) continue;
+			GachaMultiBuyResult one = new GachaMultiBuyResult { Id = id, RewardInfoBundle = r.RewardInfoBundle, GetPoint = r.GetPoint };
+			one.GachaFixedInfo.AddRange(r.GachaFixedInfo);
+			res.Results.Add(one);
+		}
+		return res.Results.Count == 0 ? ResultUtil.CreateErrorResult(-1) : ResultUtil.CreateResult(res);
+	}
+
+	// Una compra de gacha: cantidad, tipo y precio salen de GachaTable y GachaGroupTable. null = no se puede pagar.
+	private async Task<GachaBuyResponse> Pull(GachaBuyRequest request, string uid)
+	{
+		long userId = long.Parse(uid);
+		GachaTable gacha = TableReward.T("GachaTable", GachaTable.Parser).FirstOrDefault(x => x.Id == request.Id);
+		if (gacha == null || gacha.GachaCount <= 0) return null;
+		List<GachaGroupTable> groups = TableReward.T("GachaGroupTable", GachaGroupTable.Parser);
+		GachaGroupTable group = groups.FirstOrDefault(x => x.OneTimeGachaId == gacha.Id || x.TenTimeGachaId == gacha.Id);
+		if (group == null)
+		{
+			int stepGroup = TableReward.T("GachaStepUpTable", GachaStepUpTable.Parser).FirstOrDefault(x => x.GachaId == gacha.Id)?.GachaGroupId ?? 0;
+			group = groups.FirstOrDefault(x => x.Id == stepGroup);
+		}
+		bool ten = group != null && group.TenTimeGachaId == gacha.Id;
+		GachaUserDao state = null;
+		if (group != null)
+		{
+			state = _db.Queryable<GachaUserDao>().First(x => x.Uid == userId && x.GroupId == group.Id)
+				?? new GachaUserDao { Uid = userId, GroupId = group.Id };
+			if (state.DayKey != TodayKey())
+			{
+				state.DayKey = TodayKey();
+				state.OneFree = state.OneCash = state.TenFree = state.TenCash = 0;
+			}
+		}
+		if (!Pay(userId, request, gacha, state, ten))
+		{
+			_logger.LogWarning("GachaBuy: uid={Uid} cannot pay gacha={Id} buyType={BuyType}", uid, gacha.Id, request.BuyType);
+			return null;
+		}
+		GachaBuyResponse res = group?.GachaType == 2 ? await GachaBuyEquipment(gacha.GachaCount, uid) : await GachaBuyCostume(gacha.GachaCount, uid);
+		res.GetPoint = (group?.PointCount ?? 0) * gacha.GachaCount;
+		if (state != null)
+		{
+			state.Point += res.GetPoint;
+			if (request.BuyType == 1 || request.BuyType == 3) state.TotalBuyCount++;
+			if (state.Index == 0) _db.Insertable(state).ExecuteCommand();
+			else _db.Updateable(state).ExecuteCommand();
+		}
+		MissionTracker.Count(_db, userId, 9, gacha.GachaCount);
+		return res;
+	}
+
+	// Cobra lo mismo que el juego descuenta en pantalla (Define_GachaBuyType: 0 gratis, 1 normal, 2 oferta diaria de
+	// pago, 3 ticket de contenido). Cada ticket vale una tirada y el resto se paga a PriceCount / GachaCount.
+	private bool Pay(long uid, GachaBuyRequest request, GachaTable gacha, GachaUserDao state, bool ten)
+	{
+		bool noPrice = gacha.PriceType == 0 && gacha.GachaTicketId.All(x => x == 0);
+		if (request.BuyType == 0)
+		{
+			if (noPrice) return true;
+			if (state == null || (ten ? state.TenFree : state.OneFree) >= gacha.FreeCountDay) return false;
+			if (ten) state.TenFree++; else state.OneFree++;
+			return true;
+		}
+		if (request.BuyType == 2)
+		{
+			if (state == null || (ten ? state.TenCash : state.OneCash) >= gacha.DailyPayGachaCount) return false;
+			if (!InventoryOps.Spend(_db, uid, 2, 0, gacha.DailyPayGachaPriceCount).Ok) return false;
+			if (ten) state.TenCash++; else state.OneCash++;
+			return true;
+		}
+		var tickets = request.UseGachaTicketInfo.Where(x => x.Count > 0).GroupBy(x => (x.Type, x.Id)).Select(g => (g.Key.Type, g.Key.Id, Count: g.Sum(x => (long)x.Count))).ToList();
+		if (tickets.Any(t => t.Id == 0 || !gacha.GachaTicketId.Contains(t.Id))) return false;
+		long used = tickets.Sum(t => t.Count);
+		if (used > gacha.GachaCount) return false;
+		long price = 0;
+		if (used < gacha.GachaCount)
+		{
+			if (gacha.PriceType == 0) { if (!noPrice) return false; }
+			else price = used == 0 ? gacha.PriceCount : gacha.PriceCount / gacha.GachaCount * (gacha.GachaCount - used);
+		}
+		if (tickets.Any(t => InventoryOps.GetBalance(_db, uid, t.Type, t.Id) < t.Count)) return false;
+		if (!InventoryOps.Spend(_db, uid, gacha.PriceType, gacha.PriceId, price).Ok) return false;
+		foreach (var t in tickets) InventoryOps.Spend(_db, uid, t.Type, t.Id, t.Count);
+		return true;
 	}
 
 	private async Task<GachaBuyResponse> GachaBuyCostume(int count, string uid)
@@ -148,7 +256,7 @@ public class GameGachaService : IGameGachaService
 					UniqueCharId = baseCharData.UniqueCharId
 				};
 				CharInfoDao charInfoDao = newCharInfo;
-				charInfoDao.InvenIndex = await _db.Insertable<CharInfoDao>(newCharInfo).ExecuteReturnIdentityAsync();
+				charInfoDao.InvenIndex = await _db.Insertable<CharInfoDao>(newCharInfo).ExecuteReturnIdentityAsync(); CharHp.Fill(_db, charInfoDao);
 				newCostumeInfo.UseChar = newCharInfo.InvenIndex;
 				await _db.Updateable<CostumeInfoDao>(newCostumeInfo).ExecuteCommandAsync();
 				CostumeDBInfo costumeDBInfo = ((IMapperBase)_mapper).Map<CostumeDBInfo>((object)newCostumeInfo);
@@ -241,9 +349,7 @@ public class GameGachaService : IGameGachaService
 		rewardDBInfoBundle.CostumeInfo.AddRange((IEnumerable<CostumeDBInfo>)costumeDbInfos);
 		rewardDBInfoBundle.ItemAutoUpgradeInfo.AddRange((IEnumerable<ItemAutoUpgradeInfo>)itemAutoUpgradeInfos);
 		rewardDBInfoBundle.ItemAutoExchangeInfo.AddRange((IEnumerable<ItemAutoExchangeInfo>)itemAutoExchangeInfos);
-		BuyGacha(uid, count);
 		GachaBuyResponse gachaBuyResponse = new GachaBuyResponse();
-		gachaBuyResponse.GetPoint = count;
 		string text = "[{\"fixedId\":1,\"count\":6,\"applySortId\":-1},{\"fixedId\":1,\"type\":1,\"count\":0,\"applySortId\":-1},{\"fixedId\":1,\"type\":2,\"count\":1,\"applySortId\":-1},{\"fixedId\":1,\"type\":3,\"count\":5,\"applySortId\":-1}]";
 		gachaBuyResponse.GachaFixedInfo.AddRange((IEnumerable<GachaFixedDBInfo>)JsonConvert.DeserializeObject<RepeatedField<GachaFixedDBInfo>>(text));
 		gachaBuyResponse.RewardInfoBundle = rewardDBInfoBundle;
@@ -310,28 +416,13 @@ public class GameGachaService : IGameGachaService
 				Id = equipInfoDao.Id
 			});
 		}
-		BuyGacha(uid, count);
 		RewardDBInfoBundle rewardDBInfoBundle = new RewardDBInfoBundle();
 		rewardDBInfoBundle.EquipInfo.AddRange((IEnumerable<EquipDBInfo>)equipDbInfos);
 		rewardDBInfoBundle.ViewItemInfo.AddRange((IEnumerable<ItemDBInfo>)viewItemDbInfos);
 		GachaBuyResponse gachaBuyResponse = new GachaBuyResponse();
-		gachaBuyResponse.GetPoint = count;
 		string text2 = "[{\"applySortId\":-1,\"count\":1,\"fixedId\":1},{\"applySortId\":-1,\"count\":90,\"fixedId\":1,\"type\":1},{\"applySortId\":-1,\"fixedId\":1,\"type\":2},{\"applySortId\":-1,\"fixedId\":1,\"type\":3}]";
 		gachaBuyResponse.GachaFixedInfo.AddRange((IEnumerable<GachaFixedDBInfo>)JsonConvert.DeserializeObject<RepeatedField<GachaFixedDBInfo>>(text2));
 		gachaBuyResponse.RewardInfoBundle = rewardDBInfoBundle;
 		return gachaBuyResponse;
-	}
-
-	private void BuyGacha(string uid, int count)
-	{
-		UserInfoDao userInfoDao = _db.Queryable<UserInfoDao>().First((Expression<Func<UserInfoDao, bool>>)((UserInfoDao x) => x.OwnerIndex == long.Parse(uid)));
-		int num = 200 * count;
-		userInfoDao.FreeJewelry -= num;
-		if (userInfoDao.FreeJewelry < 0)
-		{
-			userInfoDao.Jewelry += userInfoDao.FreeJewelry;
-			userInfoDao.FreeJewelry = 0L;
-		}
-		_db.Updateable<UserInfoDao>(userInfoDao).ExecuteCommand();
 	}
 }

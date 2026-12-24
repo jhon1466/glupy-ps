@@ -27,7 +27,7 @@ public class GachaController : ControllerBase
 	[HttpPut]
 	public async Task<GameActionResult> GachaInfo()
 	{
-		return await _gameGachaService.GachaInfo();
+		return await _gameGachaService.GachaInfo(User.FindFirst("user").Value);
 	}
 
 	[HttpPut]
@@ -36,5 +36,11 @@ public class GachaController : ControllerBase
 		GachaBuyRequest gachaBuyRequest = ProtoUtil.Deserialize<GachaBuyRequest>(data);
 		_logger.LogInformation("抽卡入参 {}", gachaBuyRequest);
 		return _gameGachaService.GachaBuy(gachaBuyRequest, User.FindFirst("user").Value);
+	}
+
+	[HttpPut]
+	public Task<GameActionResult> GachaMultiBuy([FromBody] string data)
+	{
+		return _gameGachaService.GachaMultiBuy(ProtoUtil.Deserialize<GachaMultiBuyRequest>(data), User.FindFirst("user").Value);
 	}
 }

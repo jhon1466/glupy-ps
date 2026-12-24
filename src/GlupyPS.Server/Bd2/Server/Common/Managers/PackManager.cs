@@ -26,6 +26,8 @@ public static class PackManager
 		}
 	}
 
+	public static PackTable Get(int packId) => Packs.TryGetValue(packId, out PackTable p) ? p : null;
+
 	public static string GetName(int packId, string language = "zh-CN")
 	{
 		if (!Packs.TryGetValue(packId, out var value))

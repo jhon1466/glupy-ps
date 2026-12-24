@@ -137,7 +137,7 @@ public class GameWorldInfoService : IGameWorldInfoService, IBatchEndpointService
 		List<FieldObjectStateDao> list = _db.Queryable<FieldObjectStateDao>().Where((Expression<Func<FieldObjectStateDao, bool>>)((FieldObjectStateDao x) => x.Uid == uidLong && x.PackId == request.PackId)).ToList();
 		foreach (FieldObjectStateDao item in list)
 		{
-			if (item.IsRewardObtained == 1)
+			if (item.IsRewardObtained == 1 && !FieldBuffs.IsReusable(item.PackId, item.GroupId, item.ObjectId))
 			{
 				fieldObjectInfoResponse.FieldRewardObtainInfo.Add(new FieldObjectDBInfo
 				{
@@ -185,7 +185,7 @@ public class GameWorldInfoService : IGameWorldInfoService, IBatchEndpointService
 	[BatchEndpoint(null)]
 	public GameActionResult PackInGameInfo(string data, string uid)
 	{
-		PackInGameInfoRequest packInGameInfoRequest = PackInGameInfoRequest.Parser.ParseFrom(Convert.FromBase64String(data));
+		PackInGameInfoRequest packInGameInfoRequest = ProtoUtil.Deserialize<PackInGameInfoRequest>(data);
 		PackInGameInfoResponse packInGameInfoResponse = new PackInGameInfoResponse();
 		PositionInfoDao positionInfoDao = _db.Queryable<PositionInfoDao>().First((Expression<Func<PositionInfoDao, bool>>)((PositionInfoDao x) => x.Uid == long.Parse(uid) && x.PackId == packInGameInfoRequest.PackId));
 		packInGameInfoResponse.Position = ((positionInfoDao == null) ? "{}" : positionInfoDao.Position);

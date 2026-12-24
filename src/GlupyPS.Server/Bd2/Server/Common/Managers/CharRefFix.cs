@@ -14,7 +14,7 @@ public static class CharRefFix
 	{
 		var p = new SugarParameter("@uid", uid);
 		int n = 0;
-		n += Exec(db, $"DELETE FROM DeckInfo WHERE Uid = @uid AND CharInvenIndex > 0 AND CharInvenIndex {Missing}", p);
+		n += Exec(db, $"DELETE FROM DeckInfo WHERE Uid = @uid AND CharInvenIndex {Missing}", p);
 		n += Exec(db, $"UPDATE FieldDeckInfo SET CharInvenIndex = 0, CostumeInvenIndex = 0 WHERE Uid = @uid AND CharInvenIndex > 0 AND CharInvenIndex {Missing}", p);
 		n += Exec(db, $"DELETE FROM MonsterHuntDeckInfo WHERE Uid = @uid AND CharInvenIndex > 0 AND CharInvenIndex {Missing}", p);
 		n += Exec(db, $"DELETE FROM DeckCostumeSettingInfo WHERE Uid = @uid AND CharInvenIndex > 0 AND CharInvenIndex {Missing}", p);

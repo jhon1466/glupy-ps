@@ -715,10 +715,18 @@ public class GameGuildService : IGameGuildService, IBatchEndpointService
 		if (row == null) return ResultUtil.CreateErrorResult(-1);
 		PresetDBInfo p = string.IsNullOrEmpty(row.DataBase64) ? new PresetDBInfo() : PresetDBInfo.Parser.ParseFrom(Convert.FromBase64String(row.DataBase64));
 		GuildRaidPresetUseResponse res = new GuildRaidPresetUseResponse();
-		foreach (PresetDeckDBInfo pd in p.DeckInfo)
+		foreach (PresetDeckDBInfo pd in Bd2.Server.Common.Managers.PresetApply.Apply(_db, self, p.DeckInfo, res.CharEquipInfo))
 		{
-			if (pd.DeckBaseInfo != null) res.DeckInfo.Add(pd.DeckBaseInfo);
+			res.DeckInfo.Add(pd.DeckBaseInfo);
+			res.CharInfo.Add(GameEquipExtraService.GetCharDb(_db, self, pd.DeckBaseInfo.CharInvenIndex));
 		}
+		if (res.DeckInfo.Count == 0) return ResultUtil.CreateErrorResult(-1);
+		GuildRaidStateDao s = EnsureRaidState(self);
+		GuildRaidDeckSaveRequest deck = string.IsNullOrEmpty(s.DeckBase64) ? new GuildRaidDeckSaveRequest() : GuildRaidDeckSaveRequest.Parser.ParseFrom(Convert.FromBase64String(s.DeckBase64));
+		deck.DeckInfo.Clear();
+		deck.DeckInfo.AddRange(res.DeckInfo);
+		s.DeckBase64 = Convert.ToBase64String(deck.ToByteArray());
+		_db.Updateable(s).UpdateColumns(x => new { x.DeckBase64 }).ExecuteCommand();
 		return ResultUtil.CreateResult(res);
 	}
 }

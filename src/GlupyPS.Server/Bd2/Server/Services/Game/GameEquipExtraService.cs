@@ -41,7 +41,7 @@ public class GameEquipExtraService : IGameEquipExtraService, IBatchEndpointServi
 		return dbInfo;
 	}
 
-	private static CharDBInfo? GetCharDb(ISqlSugarClient db, long uid, long charInvenIndex)
+	internal static CharDBInfo? GetCharDb(ISqlSugarClient db, long uid, long charInvenIndex)
 	{
 		if (charInvenIndex <= 0) return null;
 		CharInfoDao c = db.Queryable<CharInfoDao>().First(x => x.Uid == uid && x.InvenIndex == charInvenIndex);
@@ -83,7 +83,7 @@ public class GameEquipExtraService : IGameEquipExtraService, IBatchEndpointServi
 		{
 			InventoryOps.SpendResult sr = InventoryOps.Spend(_db, uid, kv.Key.type, kv.Key.id, kv.Value);
 			if (!sr.Ok) return false;
-			consumeLog?.AddRange(sr.Changed);
+			consumeLog?.AddRange(sr.Spent);
 		}
 		return true;
 	}
@@ -338,22 +338,21 @@ public class GameEquipExtraService : IGameEquipExtraService, IBatchEndpointServi
 			return ResultUtil.CreateErrorResult(-1);
 		}
 		PresetUseResponse res = new PresetUseResponse();
-		List<DeckDBInfo> parsedDecks = new List<DeckDBInfo>();
-		if (!string.IsNullOrWhiteSpace(preset.DeckInfo))
+		// Mismo formato con el que lo guarda PresetSave.
+		List<PresetDeckDBInfo> saved = string.IsNullOrWhiteSpace(preset.DeckInfo) ? null : JsonConvert.DeserializeObject<List<PresetDeckDBInfo>>(preset.DeckInfo);
+		List<PresetDeckDBInfo> used = PresetApply.Apply(_db, self, saved ?? new List<PresetDeckDBInfo>(), res.CharEquipInfo);
+		if (used.Count == 0)
 		{
-			try { parsedDecks = JsonConvert.DeserializeObject<List<DeckDBInfo>>(preset.DeckInfo) ?? new List<DeckDBInfo>(); }
-			catch { }
+			return ResultUtil.CreateErrorResult(-1);
 		}
-		if (parsedDecks.Count > 0)
+		List<DeckInfoDao> rows = used.Select(d => new DeckInfoDao { Uid = self, CharInvenIndex = d.DeckBaseInfo.CharInvenIndex, Position = d.DeckBaseInfo.Position, Sequence = d.DeckBaseInfo.Sequence }).ToList();
+		DeckFix.AssignPositions(rows);
+		_db.Deleteable<DeckInfoDao>().Where(x => x.Uid == self).ExecuteCommand();
+		_db.Insertable(rows).ExecuteCommand();
+		foreach (DeckInfoDao r in rows)
 		{
-			_db.Deleteable<DeckInfoDao>().Where(x => x.Uid == self).ExecuteCommand();
-			foreach (DeckDBInfo d in parsedDecks)
-			{
-				_db.Insertable(new DeckInfoDao { Uid = self, CharInvenIndex = d.CharInvenIndex, Position = d.Position, Sequence = d.Sequence }).ExecuteCommand();
-				res.DeckInfo.Add(d);
-				CharDBInfo? c = GetCharDb(_db, self, d.CharInvenIndex);
-				if (c != null) res.CharInfo.Add(c);
-			}
+			res.DeckInfo.Add(new DeckDBInfo { CharInvenIndex = r.CharInvenIndex, Position = r.Position, Sequence = r.Sequence });
+			res.CharInfo.Add(GetCharDb(_db, self, r.CharInvenIndex));
 		}
 		return ResultUtil.CreateResult(res);
 	}
@@ -476,7 +475,7 @@ public class GameEquipExtraService : IGameEquipExtraService, IBatchEndpointServi
 		{
 			InventoryOps.SpendResult sr = InventoryOps.Spend(_db, self, InventoryOps.Gold, 0, goldUsed);
 			if (!sr.Ok) return ResultUtil.CreateErrorResult(-1);
-			consumed.AddRange(sr.Changed);
+			consumed.AddRange(sr.Spent);
 		}
 		EquipInfoDao eq = CreateCraftedEquip(self, req.MakingId, req.UpgradeTargetLevel);
 		EquipFromMakingToUpgradeResponse res = new EquipFromMakingToUpgradeResponse
@@ -584,7 +583,7 @@ public class GameEquipExtraService : IGameEquipExtraService, IBatchEndpointServi
 			if (goldLimit > 0 && run.Gold + stepGold > goldLimit) { run.Result = Define_EquipUpgradeResultType.UpgradeStopGoldLimit; break; }
 			InventoryOps.SpendResult paid = InventoryOps.SpendAll(_db, uid, cost);
 			if (!paid.Ok) { run.Result = Define_EquipUpgradeResultType.UpgradeStopNotEnough; break; }
-			run.Consumed.AddRange(paid.Changed);
+			run.Consumed.AddRange(paid.Spent);
 			run.Gold += stepGold;
 			run.Tries++;
 			if (_breakRng.NextDouble() < Convert.ToDouble(g.UpgradeSuccessRatio)) level++;
@@ -608,7 +607,7 @@ public class GameEquipExtraService : IGameEquipExtraService, IBatchEndpointServi
 		InventoryOps.SpendResult paid = InventoryOps.SpendAll(_db, uid, InventoryOps.Costs(mk.MaterialItemType, mk.MaterialItemId, mk.MaterialItemCount, count));
 		if (!paid.Ok) return null;
 		BreakRun run = new BreakRun();
-		run.Consumed.AddRange(paid.Changed);
+		run.Consumed.AddRange(paid.Spent);
 		var box = RewardManager.GetRewardGroupTableByRandomBoxId(mk.ResultItemId);
 		List<D.EquipmentTable> made = box == null ? new List<D.EquipmentTable>() : Bd2.Server.Common.Utils.RandomUtil.GetRandomEquipmentList(box, count);
 		foreach (D.EquipmentTable t in made)

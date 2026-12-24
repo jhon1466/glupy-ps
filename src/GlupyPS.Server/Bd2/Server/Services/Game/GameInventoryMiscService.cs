@@ -171,7 +171,7 @@ public class GameInventoryMiscService : IGameInventoryMiscService, IBatchEndpoin
 			_db.Updateable(dst).UpdateColumns(x => new { x.Count }).ExecuteCommand();
 		}
 		ItemStoragePutResponse res = new ItemStoragePutResponse();
-		res.ItemInfo.Add(new ItemDBInfo { InvenIndex = dst.Index, Type = dst.Type, Id = dst.Id, Count = dst.Count });
+		res.ItemInfo.Add(new ItemDBInfo { InvenIndex = dst.Index, Type = dst.Type, Id = dst.Id, Count = req.ItemInfo.Count });
 		return ResultUtil.CreateResult(res);
 	}
 
@@ -212,7 +212,6 @@ public class GameInventoryMiscService : IGameInventoryMiscService, IBatchEndpoin
 		_db.Updateable(row).UpdateColumns(x => new { x.Count }).ExecuteCommand();
 
 		RewardDBInfoBundle bundle = new RewardDBInfoBundle();
-		bundle.ItemInfo.Add(InventoryOps.ToDb(row));
 		InventoryOps.GrantReward(_db, self, 11, res0.MagicValue, req.UseCount, bundle);
 		return ResultUtil.CreateResult(new UseResourceItemResponse { RewardInfoBundle = bundle });
 	}
@@ -365,20 +364,17 @@ public class GameInventoryMiscService : IGameInventoryMiscService, IBatchEndpoin
 		UserLevelRewardRequest req = Parse(data, UserLevelRewardRequest.Parser);
 		RewardDBInfoBundle bundle = new RewardDBInfoBundle();
 		int granted = 0;
-		// Recompensas de nivel de cuenta (SquadLevelTable): solo niveles ya alcanzados con tu experiencia.
-		List<D.SquadLevelTable> levels = TableReward.T("SquadLevelTable", D.SquadLevelTable.Parser).OrderBy(x => x.Id).ToList();
-		long exp = _db.Queryable<UserInfoDao>().First(x => x.OwnerIndex == self)?.Exp ?? 0;
-		int myLevel = 1;
-		long acc = 0;
-		foreach (D.SquadLevelTable l in levels)
+		// Recompensas de nivel de cuenta: el nivel sale de la experiencia de los logros (AchievementLevelTable) y se cobran
+		// en orden a partir del último cobrado (LevelReward), que es lo que mira el juego.
+		UserInfoDao user = _db.Queryable<UserInfoDao>().First(x => x.OwnerIndex == self);
+		if (user == null) return ResultUtil.CreateErrorResult(-1);
+		int myLevel = AchievementProgress.Level(user.Exp);
+		foreach (int lvl in req.Id.Distinct().OrderBy(x => x))
 		{
-			acc += l.NeedEXP;
-			if (exp >= acc) myLevel = l.Id + 1; else break;
-		}
-		foreach (int lvl in req.Id.Distinct())
-		{
-			D.SquadLevelTable lv = levels.FirstOrDefault(x => x.Id == lvl);
-			if (lv == null || lvl > myLevel || !ClaimOnce(self, $"userlvl:{lvl}")) continue;
+			D.AchievementLevelTable lv = TableReward.T("AchievementLevelTable", D.AchievementLevelTable.Parser).FirstOrDefault(x => x.Id == lvl);
+			if (lv == null || lvl > myLevel || lvl != user.LevelReward + 1) continue;
+			user.LevelReward = lvl;
+			_db.Updateable(user).UpdateColumns(x => new { x.LevelReward }).ExecuteCommand();
 			TableReward.Give(_db, self, lv.RewardType, lv.RewardId, lv.RewardCount, bundle);
 			granted++;
 		}

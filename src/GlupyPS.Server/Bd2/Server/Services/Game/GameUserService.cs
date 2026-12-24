@@ -240,10 +240,21 @@ public class GameUserService : IGameUserService, IBatchEndpointService
 		int fixedRefs = Bd2.Server.Common.Managers.CharRefFix.Clean(_db, userInfoDao.OwnerIndex)
 			+ Bd2.Server.Common.Managers.CharCostumeFix.EnsureAll(_db, userInfoDao.OwnerIndex)
 			+ Bd2.Server.Common.Managers.ContentTicketFix.Ensure(_db, userInfoDao.OwnerIndex);
+		Bd2.Server.Common.Managers.CharHp.FillAll(_db, userInfoDao.OwnerIndex);
 		if (fixedRefs > 0)
 		{
 			_logger.LogWarning("LoginUser: uid={} cleaned {} references to missing characters", uid, fixedRefs);
 		}
+		int openedPacks = Bd2.Server.Common.Managers.PackProgress.Repair(_db, userInfoDao.OwnerIndex);
+		if (openedPacks > 0)
+		{
+			_logger.LogWarning("LoginUser: uid={} opened {} missing packs", uid, openedPacks);
+		}
+		Bd2.Server.Common.Managers.AchievementProgress.Repair(_db, userInfoDao.OwnerIndex);
+		Bd2.Server.Common.Managers.InventoryCapacity.Ensure(_db, userInfoDao.OwnerIndex);
+		long ownerIndex = userInfoDao.OwnerIndex;
+		userInfoDao = await _db.Queryable<UserInfoDao>().FirstAsync(x => x.OwnerIndex == ownerIndex);
+		Bd2.Server.Common.Managers.MissionTracker.Connect(_db, userInfoDao.OwnerIndex);
 		UserDBInfo userDBInfo = ((IMapperBase)_mapper).Map<UserDBInfo>((object)userInfoDao);
 		userDBInfo.UserKey = "abcdefghijkrstuv024680wxyzlmnopq";
 		Bd2.Server.Common.Managers.UserDbExtras.Fill(_db, userInfoDao.OwnerIndex, userDBInfo);
@@ -388,36 +399,41 @@ public class GameUserService : IGameUserService, IBatchEndpointService
 	public async Task<GameActionResult> DeckSave(DeckSaveRequest deck, string uid)
 	{
 		long uidLong = long.Parse(uid);
-		await _db.Deleteable<DeckInfoDao>().Where((Expression<Func<DeckInfoDao, bool>>)((DeckInfoDao it) => it.Uid == uidLong)).ExecuteCommandAsync();
+		HashSet<long> mine = (await _db.Queryable<CharInfoDao>().Where(x => x.Uid == uidLong).Select(x => x.InvenIndex).ToListAsync()).ToHashSet();
 		List<DeckInfoDao> list = new List<DeckInfoDao>();
-		foreach (DeckDBInfo item2 in deck.DeckInfo)
+		foreach (DeckDBInfo d in deck.DeckInfo)
 		{
-			DeckInfoDao item = new DeckInfoDao
-			{
-				Uid = uidLong,
-				Sequence = item2.Sequence,
-				CharInvenIndex = item2.CharInvenIndex,
-				Position = item2.Position
-			};
-			list.Add(item);
+			// Remove: cada personaje una sola vez, y solo los de esta cuenta.
+			if (!mine.Remove(d.CharInvenIndex)) continue;
+			list.Add(new DeckInfoDao { Uid = uidLong, Sequence = d.Sequence, CharInvenIndex = d.CharInvenIndex, Position = d.Position });
 		}
 		Bd2.Server.Common.Managers.DeckFix.AssignPositions(list);
+
+		// DeckInfo y CharInfo solo se mandan si hubo que reponer una formación vacía: al recibir DeckInfo,
+		// el juego sustituye TODA su formación por ese único personaje.
+		DeckSaveResponse res = new DeckSaveResponse();
+		if (list.Count == 0)
+		{
+			CharInfoDao first = await _db.Queryable<CharInfoDao>().Where(x => x.Uid == uidLong).OrderBy(x => x.InvenIndex).FirstAsync();
+			if (first == null) return ResultUtil.CreateErrorResult(-1);
+			DeckInfoDao row = new DeckInfoDao { Uid = uidLong, Sequence = 1, CharInvenIndex = first.InvenIndex, Position = 0 };
+			list.Add(row);
+			res.DeckInfo = ((IMapperBase)_mapper).Map<DeckDBInfo>((object)row);
+			res.CharInfo = ((IMapperBase)_mapper).Map<CharDBInfo>((object)first);
+		}
+		await _db.Deleteable<DeckInfoDao>().Where(x => x.Uid == uidLong).ExecuteCommandAsync();
 		await _db.Insertable<DeckInfoDao>(list).ExecuteCommandAsync();
-		DeckSaveResponse deckSaveResponse = new DeckSaveResponse();
-		if (list.Count > 0)
-		{
-			deckSaveResponse.DeckInfo = ((IMapperBase)_mapper).Map<DeckDBInfo>((object)list[0]);
-		}
-		CharInfoDao charInfoDao = _db.Queryable<CharInfoDao>().First((Expression<Func<CharInfoDao, bool>>)((CharInfoDao x) => x.Uid == uidLong));
-		if (charInfoDao != null)
-		{
-			deckSaveResponse.CharInfo = ((IMapperBase)_mapper).Map<CharDBInfo>((object)charInfoDao);
-		}
-		return ResultUtil.CreateResult(deckSaveResponse);
+		return ResultUtil.CreateResult(res);
 	}
 
 	public async Task<GameActionResult> TutorialClear(TutorialClearRequest tutorial, string uid)
 	{
+		long owner = long.Parse(uid);
+		int clearId = tutorial.ClearTutorialId;
+		if (await _db.Queryable<TutorialClearInfoDao>().Where(x => x.Uid == owner && x.TutorialClearId == clearId).AnyAsync())
+		{
+			return ResultUtil.CreateResult(new TutorialClearResponse());
+		}
 		TutorialClearInfoDao tutorialClearInfoDao = new TutorialClearInfoDao
 		{
 			Uid = long.Parse(uid),
@@ -514,7 +530,7 @@ public class GameUserService : IGameUserService, IBatchEndpointService
 			packPreviewInfoResponse.QuestTitleInfo.Add(new QuestTitleDBInfo
 			{
 				TitleId = 1,
-				MaxClearId = source.Max()
+				MaxClearId = source.DefaultIfEmpty(0).Max()
 			});
 		}
 		return ResultUtil.CreateResult(packPreviewInfoResponse);
@@ -602,6 +618,8 @@ public class GameUserService : IGameUserService, IBatchEndpointService
 			}
 		}
 		await _db.Updateable<UserInfoDao>(userInfoDao).ExecuteCommandAsync();
+		// Misión "gasta energía": 32 = antorcha, 21 = energía de caza.
+		Bd2.Server.Common.Managers.MissionTracker.Count(_db, long.Parse(uid), 11, apCost, torch ? 32 : 21);
 		return ResultUtil.CreateResult(new HuntDispatchResponse
 		{
 			RewardInfoBundle = rewardDbInfoBundle

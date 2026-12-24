@@ -88,6 +88,7 @@ public class GameCharService : IGameCharService
 			levelUp.Level = maxLevel;
 			levelUp.Exp = 0;
 		}
+		levelUp.Hp = CharHp.Max(_db, levelUp);
 		_db.Updateable(levelUp).ExecuteCommand();
 		return ResultUtil.CreateResult(new CharLevelUpResponse
 		{
@@ -113,6 +114,7 @@ public class GameCharService : IGameCharService
 			return Fail();
 		}
 		ch.Id = charData.NextCharId;
+		ch.Hp = CharHp.Max(_db, ch);
 		_db.Updateable(ch).ExecuteCommand();
 		return ResultUtil.CreateResult(new CharClassUpResponse
 		{

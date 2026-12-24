@@ -24,6 +24,14 @@ public static class PackRaw
 		return row != null && row.TryGetValue(field, out long v) ? v : 0;
 	}
 
+	// Premio de un monstruo de campo. FieldMonsterTable ganó un campo en la 2.41 y la clase generada lo lee corrido:
+	// 27=cantidad, 28=objeto, 29=tipo.
+	public static (int type, int id, int count) FieldMonsterReward(int packId, int monsterId)
+	{
+		Dictionary<int, long> m = packId == 0 ? null : Row(packId, "FieldMonsterTable", monsterId);
+		return ((int)Get(m, 29), (int)Get(m, 28), (int)Get(m, 27));
+	}
+
 	private static Dictionary<int, Dictionary<int, long>> Load(int packId, string table)
 	{
 		Dictionary<int, Dictionary<int, long>> result = new Dictionary<int, Dictionary<int, long>>();
@@ -64,7 +72,8 @@ public static class PackRaw
 			}
 			else if (wire == 2)
 			{
-				i += (int)Varint(b, ref i);
+				int len = (int)Varint(b, ref i); // en dos pasos: "i += Varint(ref i)" usa el i de antes de leer la longitud
+				i += len;
 			}
 			else if (wire == 5)
 			{

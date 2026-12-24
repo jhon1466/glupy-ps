@@ -457,7 +457,6 @@ public class GameMyRoomService : IGameMyRoomService, IBatchEndpointService
 			{
 				return ResultUtil.CreateErrorResult(-1);
 			}
-			bundle.ItemInfo.AddRange(spend.Changed);
 		}
 
 		MyRoomRoomDao created = new MyRoomRoomDao
@@ -849,7 +848,6 @@ public class GameMyRoomService : IGameMyRoomService, IBatchEndpointService
 			{
 				return ResultUtil.CreateErrorResult(-1);
 			}
-			bundle.ItemInfo.AddRange(spend.Changed);
 		}
 
 		int grantCount = Math.Max(1, shop.ElementCount) * req.ItemCount;
@@ -925,7 +923,7 @@ public class GameMyRoomService : IGameMyRoomService, IBatchEndpointService
 		RewardDBInfoBundle bundle = new RewardDBInfoBundle();
 		foreach (KeyValuePair<(int type, int id), long> c in totalCost)
 		{
-			bundle.ItemInfo.AddRange(InventoryOps.Spend(_db, self, c.Key.type, c.Key.id, c.Value).Changed);
+			InventoryOps.Spend(_db, self, c.Key.type, c.Key.id, c.Value);
 		}
 
 		foreach ((D.MyRoomItemShopTable shop, int count) entry in plan)

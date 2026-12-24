@@ -88,14 +88,13 @@ public class GameColosseumService : IGameColosseumService, IBatchEndpointService
 			foreach (ItemMaterialInfo m in req.DecreaseItemInfo)
 			{
 				if (m.Type > 0 && m.Count > 0)
-					bundle.ItemInfo.AddRange(InventoryOps.Spend(_db, self, m.Type, m.Id, m.Count).Changed);
+					InventoryOps.Spend(_db, self, m.Type, m.Id, m.Count);
 			}
 		}
 		else
 		{
 			InventoryOps.SpendResult sr = InventoryOps.Spend(_db, self, InventoryOps.FreeJewelry, 0, 50);
 			if (!sr.Ok) return ResultUtil.CreateErrorResult(-1);
-			bundle.ItemInfo.AddRange(sr.Changed);
 		}
 
 		s.ApFree += 5;
@@ -418,6 +417,18 @@ public class GameColosseumService : IGameColosseumService, IBatchEndpointService
 		PresetDBInfo p = string.IsNullOrEmpty(row.DataBase64) ? new PresetDBInfo() : PresetDBInfo.Parser.ParseFrom(Convert.FromBase64String(row.DataBase64));
 		ColosseumPresetUseResponse res = new ColosseumPresetUseResponse();
 		res.BlessInfo.AddRange(p.BlessInfo);
+		// El coliseo lleva traje propio en la formación: no cambia el que llevan puesto los personajes.
+		foreach (PresetDeckDBInfo d in Bd2.Server.Common.Managers.PresetApply.Owned(_db, self, p.DeckInfo))
+		{
+			res.DeckInfo.Add(new ColosseumDeckInfo { CharInvenIndex = d.DeckBaseInfo.CharInvenIndex, Position = d.DeckBaseInfo.Position, Sequence = d.DeckBaseInfo.Sequence, CostumeInvenIndex = d.CostumeInvenIndex });
+		}
+		if (res.DeckInfo.Count == 0) return ResultUtil.CreateErrorResult(-1);
+		ColosseumStateDao s = EnsureState(self);
+		ColosseumDeckSaveRequest deck = DecodeDeck(s.DeckBase64);
+		deck.DeckInfo.Clear();
+		deck.DeckInfo.AddRange(res.DeckInfo);
+		s.DeckBase64 = Convert.ToBase64String(deck.ToByteArray());
+		_db.Updateable(s).UpdateColumns(x => new { x.DeckBase64 }).ExecuteCommand();
 		return ResultUtil.CreateResult(res);
 	}
 

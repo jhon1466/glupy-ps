@@ -69,12 +69,17 @@ public class UserActionController : ControllerBase
 	public GameActionResult PackBuy([FromBody] string data)
 	{
 		PackBuyRequest packBuyRequest = ProtoUtil.Deserialize<PackBuyRequest>(data);
+		// El juego lo manda al entrar por cada capítulo que le toca y no tiene: hay que guardarlo.
+		if (Bd2.Server.Common.Managers.PackManager.Get(packBuyRequest.PackId) == null) return ResultUtil.CreateErrorResult(-1);
+		RewardDBInfoBundle bundle = new RewardDBInfoBundle();
+		Bd2.Server.Common.Managers.PackProgress.Open(_db, long.Parse(User.FindFirst("user").Value), packBuyRequest.PackId, bundle);
 		return ResultUtil.CreateResult(new PackBuyResponse
 		{
 			PackInfo = new PackDBInfo
 			{
 				Id = packBuyRequest.PackId
-			}
+			},
+			RewardInfoBundle = bundle
 		});
 	}
 
@@ -107,7 +112,6 @@ public class UserActionController : ControllerBase
 		InventoryOps.SpendResult paid = InventoryOps.SpendAll(_db, uid, CookingLogic.Materials(recipe, times));
 		if (!paid.Ok) return ResultUtil.CreateErrorResult(-1);
 		CookingResponse res = new CookingResponse();
-		res.ItemInfo.AddRange(paid.Changed);
 		res.ItemInfo.Add(InventoryOps.Grant(_db, uid, CookingLogic.FoodType, recipe.ResultItemId, recipe.ResultItemCount * times));
 		res.AddTalentExp = CookingLogic.AddTalentExp(_db, ch, times);
 		return ResultUtil.CreateResult(res);
@@ -129,13 +133,13 @@ public class UserActionController : ControllerBase
 	public GameActionResult CharImmortal([FromBody] string data)
 	{
 		CharImmortalRequest charImmortalRequest = ProtoUtil.Deserialize<CharImmortalRequest>(data);
-		List<CharInfoDao> list = _db.Queryable<CharInfoDao>().In<RepeatedField<long>>(new RepeatedField<long>[1] { charImmortalRequest.InvenIndex }).ToList();
+		List<CharInfoDao> list = Revive(charImmortalRequest.InvenIndex);
 		CharImmortalResponse charImmortalResponse = new CharImmortalResponse();
 		charImmortalResponse.CharInfo.AddRange((IEnumerable<CharDBInfo>)((IMapperBase)_mapper).Map<List<CharDBInfo>>((object)list));
 		return ResultUtil.CreateResult(charImmortalResponse);
 	}
 
-	// Comer: solo comida (tipo 5) que tengas; se gasta. El servidor guarda la vida máxima, así que no hay que curar más.
+	// Comer: solo comida (tipo 5) que tengas; se gasta y cura los puntos de su tabla sin pasar del máximo.
 	private bool SpendFood(long uid, IEnumerable<ItemDBInfo> items)
 	{
 		List<ItemDBInfo> list = items.ToList();
@@ -157,6 +161,22 @@ public class UserActionController : ControllerBase
 		return list.Count > 0 && InventoryOps.SpendDeclared(_db, uid, list).Ok;
 	}
 
+	private List<CharInfoDao> Revive(IEnumerable<long> ids)
+	{
+		long uid = long.Parse(User.FindFirst("user").Value);
+		List<long> wanted = ids.ToList();
+		List<CharInfoDao> list = _db.Queryable<CharInfoDao>().Where(x => x.Uid == uid && wanted.Contains(x.InvenIndex)).ToList();
+		list.ForEach(ch => CharHp.Fill(_db, ch));
+		return list;
+	}
+
+	private void Heal(CharInfoDao ch, IEnumerable<ItemDBInfo> foods)
+	{
+		long points = foods.Sum(f => CharHp.FoodPoints(_db, ch, f.Id) * f.Count);
+		CharHp.Save(_db, ch.Uid, ch.InvenIndex, ch.Hp + points);
+		ch.Hp = Math.Min(ch.Hp + points, CharHp.Max(_db, ch));
+	}
+
 	[HttpPut]
 	public GameActionResult EatFood([FromBody] string data)
 	{
@@ -167,6 +187,7 @@ public class UserActionController : ControllerBase
 		{
 			return ResultUtil.CreateErrorResult(-1);
 		}
+		Heal(charInfoDao, request.ItemInfo);
 		EatFoodResponse eatFoodResponse = new EatFoodResponse();
 		eatFoodResponse.CharInfo.Add(((IMapperBase)_mapper).Map<CharDBInfo>((object)charInfoDao));
 		return ResultUtil.CreateResult(eatFoodResponse);
@@ -185,6 +206,7 @@ public class UserActionController : ControllerBase
 			{
 				return ResultUtil.CreateErrorResult(-1);
 			}
+			Heal(charInfoDao, foodUseInfo.ItemInfo);
 			list.Add(new EatFoodAutoResponse.Types.RecoveryCharInfo
 			{
 				CharInvenIndex = charInfoDao.InvenIndex,
@@ -209,7 +231,7 @@ public class UserActionController : ControllerBase
 	public GameActionResult CharAllRevival([FromBody] string data)
 	{
 		CharAllRevivalRequest charAllRevivalRequest = ProtoUtil.Deserialize<CharAllRevivalRequest>(data);
-		List<CharInfoDao> list = _db.Queryable<CharInfoDao>().In<RepeatedField<long>>(new RepeatedField<long>[1] { charAllRevivalRequest.CharIndex }).ToList();
+		List<CharInfoDao> list = Revive(charAllRevivalRequest.CharIndex);
 		CharAllRevivalResponse charAllRevivalResponse = new CharAllRevivalResponse();
 		charAllRevivalResponse.CharInfo.AddRange((IEnumerable<CharDBInfo>)((IMapperBase)_mapper).Map<List<CharDBInfo>>((object)list));
 		return ResultUtil.CreateResult(charAllRevivalResponse);

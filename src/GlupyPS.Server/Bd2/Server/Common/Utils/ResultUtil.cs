@@ -158,12 +158,11 @@ public static class ResultUtil
 		};
 	}
 
-	// Se marca cuando una petición termina en error, para no contar misiones de acciones rechazadas.
-	public static readonly System.Threading.AsyncLocal<bool> Failed = new System.Threading.AsyncLocal<bool>();
+	// Marca en HttpContext.Items de que la petición terminó en error, para no contar misiones de acciones rechazadas.
+	public const string FailedItem = "GlupyFailed";
 
 	public static GameActionResult CreateErrorResult()
 	{
-		Failed.Value = true;
 		return new GameActionResult
 		{
 			errorType = -15
@@ -172,7 +171,6 @@ public static class ResultUtil
 
 	public static GameActionResult CreateErrorResult(int errorType)
 	{
-		Failed.Value = true;
 		return new GameActionResult
 		{
 			errorType = errorType

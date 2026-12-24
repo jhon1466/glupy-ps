@@ -115,7 +115,6 @@ public class GameDatingService : IGameDatingService, IBatchEndpointService
 		RewardDBInfoBundle bundle = new RewardDBInfoBundle();
 		InventoryOps.SpendResult sr = InventoryOps.Spend(_db, self, pType, pId, unitPrice * count);
 		if (!sr.Ok) return ResultUtil.CreateErrorResult(-1);
-		bundle.ItemInfo.AddRange(sr.Changed);
 
 		state.DailyPurchaseCount += count;
 		state.ApStack += count;

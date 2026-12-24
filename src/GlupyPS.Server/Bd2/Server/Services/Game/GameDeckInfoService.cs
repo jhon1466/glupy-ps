@@ -52,13 +52,14 @@ public class GameDeckInfoService : IGameDeckInfoService, IBatchEndpointService
 		long uidLong = long.Parse(uid);
 		DeckCostumeSettingInfoResponse deckCostumeSettingInfoResponse = new DeckCostumeSettingInfoResponse();
 		List<DeckCostumeSettingInfoDao> source = _db.Queryable<DeckCostumeSettingInfoDao>().Where((Expression<Func<DeckCostumeSettingInfoDao, bool>>)((DeckCostumeSettingInfoDao x) => x.Uid == uidLong)).ToList();
-		IEnumerable<IGrouping<long, DeckCostumeSettingInfoDao>> enumerable = from x in source
-			group x by x.CharInvenIndex;
-		foreach (IGrouping<long, DeckCostumeSettingInfoDao> item in enumerable)
+		// Una entrada por personaje, modo de batalla y monstruo: el juego los guarda por separado.
+		foreach (var item in source.OrderBy(x => x.SeqIndex).GroupBy(x => (x.CharInvenIndex, Mode: x.BattleMode ?? 0, Monster: x.MonsterId ?? 0)))
 		{
 			DeckCostumeSettingDBInfo deckCostumeSettingDBInfo = new DeckCostumeSettingDBInfo
 			{
-				CharInvenIndex = item.Key
+				CharInvenIndex = item.Key.CharInvenIndex,
+				BattleMode = (Define_BattleModeType)item.Key.Mode,
+				MonsterId = item.Key.Monster
 			};
 			foreach (DeckCostumeSettingInfoDao item2 in item)
 			{

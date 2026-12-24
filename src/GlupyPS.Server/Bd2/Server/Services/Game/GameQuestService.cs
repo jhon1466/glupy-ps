@@ -95,6 +95,11 @@ public class GameQuestService : IGameQuestService
 				return ResultUtil.CreateErrorResult(1);
 			}
 		}
+		if (questTable == null)
+		{
+			_logger.LogWarning("QuestClear: unknown quest, uid={Uid}, packId={PackId}, questId={QuestId}", uid, req.PackId, req.QuestId);
+			return ResultUtil.CreateErrorResult(-1);
+		}
 		if (questInfoDao == null)
 		{
 			List<int> list2 = new List<int>();
@@ -113,7 +118,8 @@ public class GameQuestService : IGameQuestService
 			List<int> list3 = JsonConvert.DeserializeObject<List<int>>(questInfoDao.QuestClear);
 			list3.Add(req.QuestId);
 			questInfoDao.PackId = req.PackId;
-			questInfoDao.QuestId = questTable.NextQuestId;
+			// Una secundaria no quita la misión principal en curso.
+			if (questTable.Type == 0 || questInfoDao.IsPackComplete == 1) questInfoDao.QuestId = questTable.NextQuestId;
 			questInfoDao.QuestClear = JsonConvert.SerializeObject((object)list3);
 			await _db.Updateable<QuestInfoDao>(questInfoDao).ExecuteCommandAsync();
 		}
@@ -137,6 +143,7 @@ public class GameQuestService : IGameQuestService
 				};
 				CharInfoDao charInfoDao2 = charInfoDao;
 				charInfoDao2.InvenIndex = await _db.Insertable<CharInfoDao>(charInfoDao).ExecuteReturnBigIdentityAsync();
+				CharHp.Fill(_db, charInfoDao);
 				rewardDbInfoBundle.CharInfo.Add(((IMapperBase)_mapper).Map<CharDBInfo>((object)charInfoDao));
 				rewardDbInfoBundle.ViewItemInfo.Add(new ItemDBInfo
 				{
@@ -157,15 +164,22 @@ public class GameQuestService : IGameQuestService
 				Id = questTable.NextQuestId
 			};
 		}
+		else if (questTable.Type != 0)
+		{
+			// Final de una cadena secundaria: el capítulo ya estaba terminado (o sigue su misión principal).
+			questClearResponse.QuestInfo = new QuestDBInfo();
+		}
 		else
 		{
 			questInfoDao.IsPackComplete = 1;
 			await _db.Updateable<QuestInfoDao>(questInfoDao).ExecuteCommandAsync();
-			if (req.PackId < 14)
+			int next = PackManager.Get(req.PackId)?.NextPackId ?? 0;
+			if (next != 0)
 			{
+				PackProgress.Open(_db, long.Parse(uid), next, rewardDbInfoBundle);
 				questClearResponse.PackInfo.Add(new PackDBInfo
 				{
-					Id = questTable.PackId + 1
+					Id = next
 				});
 				questClearResponse.QuestInfo = new QuestDBInfo
 				{
@@ -210,23 +224,8 @@ public class GameQuestService : IGameQuestService
 		questInfoDao.QuestClear = JsonConvert.SerializeObject((object)list.Distinct().ToList());
 		questInfoDao.IsPackComplete = 1;
 		await _db.Updateable<QuestInfoDao>(questInfoDao).ExecuteCommandAsync();
-		bool flag = packId < 14;
-		bool flag2 = flag;
-		if (flag2)
-		{
-			flag2 = !(await _db.Queryable<QuestInfoDao>().AnyAsync((Expression<Func<QuestInfoDao, bool>>)((QuestInfoDao x) => x.Uid == uid && x.PackId == packId + 1)));
-		}
-		if (flag2)
-		{
-			await _db.Insertable<QuestInfoDao>(new QuestInfoDao
-			{
-				Uid = uid,
-				PackId = packId + 1,
-				QuestId = 1,
-				QuestClear = "[]",
-				IsPackComplete = 0
-			}).ExecuteCommandAsync();
-		}
+		int next = PackManager.Get(packId)?.NextPackId ?? 0;
+		if (next != 0) PackProgress.Open(_db, uid, next);
 		if (packId == 1)
 		{
 			await EnsureContentTicket(uid, Define_ContentOpenType.ContentUnlockGacha, 1);
@@ -355,7 +354,7 @@ public class GameQuestService : IGameQuestService
 						ConnectPotentialCostume = costumeTable.SkillGroupId,
 						UniqueCharId = baseCharData.UniqueCharId
 					};
-					charInfoDao.InvenIndex = _db.Insertable<CharInfoDao>(charInfoDao).ExecuteReturnIdentity();
+					charInfoDao.InvenIndex = _db.Insertable<CharInfoDao>(charInfoDao).ExecuteReturnIdentity(); CharHp.Fill(_db, charInfoDao);
 					costumeInfoDao.UseChar = charInfoDao.InvenIndex;
 					_db.Updateable<CostumeInfoDao>(costumeInfoDao).ExecuteCommand();
 					CostumeDBInfo item = ((IMapperBase)_mapper).Map<CostumeDBInfo>((object)costumeInfoDao);
